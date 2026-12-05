@@ -82,6 +82,23 @@ local Gradle hash로 채우는 TOFU도 수행하지 않았다.
 이 blocker가 해소되기 전에는 fixture의 verification metadata 계약을
 완료했다고 보고하지 않는다.
 
+## 2026-12-05 재검증
+
+다음 명령을 `--refresh-dependencies`로 다시 실행했다.
+
+```text
+./gradlew -p consumer-fixtures/exposed-161-jdbc cleanTest test assertPublishedGraph \
+  --refresh-dependencies --no-daemon --no-configuration-cache
+EXIT=0
+BUILD SUCCESSFUL in 13s
+TEST_XML tests=1 failures=0 errors=0 skipped=0
+```
+
+`PUBLISHED_GRAPH_OK`에는 Exposed BOM/core/crypt/dao/json/jdbc `1.6.1`과 H2
+`2.5.250`이 포함되고 R2DBC 금지 좌표는 없다. 재확인 시에도 H2 POM/JAR/
+`.module`은 각각 HTTP `200/200/404`이고 `.sha256`는 세 항목 모두 HTTP `404`였다.
+Exposed core JAR와 `.module`의 `.sha256`는 HTTP `200`으로 유지된다.
+
 ## 대체 버전 bounded probe
 
 Maven Central metadata에 노출된 H2 2.x 후속 버전을 제한적으로 확인했다.
