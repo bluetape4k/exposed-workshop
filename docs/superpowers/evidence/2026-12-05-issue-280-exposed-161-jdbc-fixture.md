@@ -60,11 +60,12 @@ com.h2database:h2:2.5.250
 PUBLISHED_GRAPH_OK
 ```
 
-## Verification metadata 차단
+## Verification metadata 및 승인된 fallback provenance
 
-Gradle `--write-verification-metadata sha256`는 실행했지만, 생성 결과를
-신뢰 원본으로 사용하지 않고 제거했다. Maven Central의 직접 artifact
-checksum availability를 확인한 결과는 다음과 같다.
+Gradle `--write-verification-metadata sha256`로
+`consumer-fixtures/exposed-161-jdbc/gradle/verification-metadata.xml`을
+생성하고 strict 실행으로 재검증했다. Maven Central의 직접 artifact checksum
+availability를 확인한 결과는 다음과 같다.
 
 | 좌표 | POM `.sha256` | JAR `.sha256` | `.module.sha256` |
 |---|---:|---:|---:|
@@ -72,15 +73,40 @@ checksum availability를 확인한 결과는 다음과 같다.
 | Exposed core/crypt/dao/json/jdbc `1.6.1` | 200 | 200 | 200 |
 | H2 `2.5.250` | 404 | **404** | 404 |
 
-H2 JAR에는 Maven Central `.sha1`, `.md5`, `.asc`가 있지만 계획의 strict
-검증 계약은 POM/JAR/`.module` SHA-256 availability를 요구한다. 따라서
-`gradle/verification-metadata.xml`은 추가하지 않았으며, 누락 checksum을
-local Gradle hash로 채우는 TOFU도 수행하지 않았다.
+H2 `2.5.250` JAR/POM과 Kotlin JVM 및 serialization plugin marker POM은
+`.sha256`가 없으므로 사용자 승인 fallback을 적용했다. 다음 스크립트는
+version-controlled metadata의 SHA-256 값, Maven Central `.sha1` sidecar,
+pinned PGP fingerprint의 `.asc` 서명을 모두 확인한다.
 
-**상태: BLOCKED — H2 `2.5.250` upstream SHA-256 checksum 부재.**
+```text
+python3 consumer-fixtures/exposed-161-jdbc/scripts/verify_upstream_provenance.py
+PROVENANCE_OK:h2-2.5.250.jar:mode=sha1+pgp-fallback:sha1=c04a84d307abe871451edbcc71e00b43a2a3ee33:sha256=82a80a2ac06901b03cdb233c663d21c4f49c884bf6d0cf85022729e8db9ab86f:fingerprint=D09CCACA34B6BCB1A98068DD739D53C0A4CF0287
+PROVENANCE_OK:h2-2.5.250.pom:mode=sha1+pgp-fallback:sha1=81fdc30428403b8d4b133e0cec07783ff8f11323:sha256=2255472c91077db93edf5d937ee3ead49954364164493a7b4eebd4fa55d0b51c:fingerprint=D09CCACA34B6BCB1A98068DD739D53C0A4CF0287
+PROVENANCE_OK:kotlin-serialization-plugin-marker-2.4.0.pom:mode=sha1+pgp-fallback:sha1=69acbe8227712af7180632c88aabc71b1c423388:sha256=64a5d4a494b04d240d18cab73f1ec271f12079971b38144701a1e045efc647fb:fingerprint=6F538074CCEBF35F28AF9B066A0975F8B1127B83
+UPSTREAM_PROVENANCE_OK:sha256-or-sha1-plus-pgp
+```
 
-이 blocker가 해소되기 전에는 fixture의 verification metadata 계약을
-완료했다고 보고하지 않는다.
+이 fallback audit은 fixture가 직접 선택하거나 plugin resolution에 필요한 H2
+POM/JAR와 Kotlin marker에만 적용한다. 나머지 transitive graph는 Gradle strict
+verification metadata로 고정하며, 각 transitive artifact의 독립 PGP attestation을
+주장하지 않는다.
+
+H2의 미게시 `.module`은 POM/JAR provenance가 검증되는 경우 허용하는 정책으로
+명시했으며, artifact가 새로 게시되면 다음 실행에서 다시 확인한다.
+
+## CI 등록
+
+`.github/workflows/ci.yml`의 `consumer-fixture-jdbc` job은 Python 3.11로
+provenance script를 실행한 뒤 published graph, positive compile/test를 수행한다.
+graph/checksum/test XML은 `github.sha`와 `github.run_attempt`를 포함한 4개 stage
+artifact로 업로드한다.
+
+정적 workflow 검증:
+
+```text
+actionlint .github/workflows/ci.yml
+EXIT=0
+```
 
 ## 2026-12-05 재검증
 
@@ -89,6 +115,7 @@ local Gradle hash로 채우는 TOFU도 수행하지 않았다.
 ```text
 ./gradlew -p consumer-fixtures/exposed-161-jdbc cleanTest test assertPublishedGraph \
   --refresh-dependencies --no-daemon --no-configuration-cache
+python3 consumer-fixtures/exposed-161-jdbc/scripts/verify_upstream_provenance.py
 EXIT=0
 BUILD SUCCESSFUL in 13s
 TEST_XML tests=1 failures=0 errors=0 skipped=0
@@ -105,5 +132,5 @@ Maven Central metadata에 노출된 H2 2.x 후속 버전을 제한적으로 확�
 `2.3.232`까지는 POM/JAR `.sha256`가 HTTP 200이지만 Gradle module metadata가
 없고, `2.4.240` 이상은 확인 대상 POM/JAR `.sha256`도 HTTP 404였다. 따라서
 현재 계획의 POM/JAR/`.module` strict 계약을 만족하는 대체 버전은 확인하지
-못했다. H2 버전과 검증 계약을 완화하는 변경은 별도 승인 없이는 적용하지
-않는다.
+못했지만, 사용자 승인 fallback이 POM/JAR의 SHA-1+PGP provenance를
+대체 검증한다. H2 버전은 변경하지 않는다.

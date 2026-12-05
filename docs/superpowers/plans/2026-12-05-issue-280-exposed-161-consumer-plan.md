@@ -7,7 +7,14 @@
 
 **Architecture:** catalog/BOM 변경 전에 독립 published fixture를 완성하고
 통과시킨다. 이후 root catalog와 BOM을 전역 정렬하고 기존 crypt/json module을
-확장한다. production API와 dependencies repository는 수정하지 않는다.
+확장한다. 사용자 승인에 따라 중앙 `.sha256`가 없는 artifact는 SHA-1 sidecar와
+pinned PGP fingerprint 서명을 함께 검증한다. production API와 dependencies
+repository는 수정하지 않는다.
+
+**현재 실행 상태 (2026-12-05):** Task 1 fixture, graph, RED→GREEN 테스트와
+승인된 SHA-1+PGP fallback provenance가 통과했다. H2의 미게시 `.module`은
+POM/JAR provenance가 검증되는 경우 허용한다. standalone fixture CI job과
+Python 3.11 실행 환경도 등록했으며, 다음 단계는 Task 2 전역 정렬이다.
 
 ## 변경 파일 지도
 
@@ -16,36 +23,40 @@
 | catalog/BOM | gradle/libs.versions.toml, build.gradle.kts |
 | crypt regression | 06-advanced/01-exposed-crypt/build.gradle.kts, src/test/**/Ex05_Hasher161Consumer.kt |
 | JSON regression | 06-advanced/04-exposed-json/src/test/**/Ex03_JsonParameterBinding.kt |
-| published fixture | consumer-fixtures/exposed-161-jdbc/settings.gradle.kts, build.gradle.kts, gradle/verification-metadata.xml, src/test/kotlin/consumer/Exposed161JdbcConsumerTest.kt |
+| published fixture | consumer-fixtures/exposed-161-jdbc/settings.gradle.kts, build.gradle.kts, gradle/verification-metadata.xml, scripts/verify_upstream_provenance.py, src/test/kotlin/consumer/Exposed161JdbcConsumerTest.kt |
 | fixture CI | .github/workflows/ci.yml (standalone published-coordinate fixture job and evidence upload) |
 | docs/evidence | affected README.md, README.ko.md, root README*, CHANGELOG.md, docs/superpowers/evidence/, docs/superpowers/reviews/, docs/lessons/ |
 
 ## Task 1: baseline와 독립 published fixture 선행 gate
 
-- [ ] develop baseline을 고정한다. ./gradlew test --no-daemon
+- [x] develop baseline을 고정한다. ./gradlew test --no-daemon
   --no-configuration-cache를 실행하고 XML executed/failure/error/skipped를
   기록한다.
-- [ ] root settings에 include하지 않는 최소 fixture(settings, build, positive H2
+- [x] root settings에 include하지 않는 최소 fixture(settings, build, positive H2
   DAO test)를 먼저 만든다. repository는
   https://repo.maven.apache.org/maven2 하나만 허용하고 mavenLocal(), project(...),
   includeBuild, substitution을 금지한다.
-- [ ] fixture에 exposed-core, exposed-crypt, exposed-dao, exposed-json,
+- [x] fixture에 exposed-core, exposed-crypt, exposed-dao, exposed-json,
   exposed-jdbc 1.6.1과 H2를 선언하고 upstream checksum/signature와 대조한
   version-controlled gradle/verification-metadata.xml을 작성한다. 최초 실행
-  결과를 신뢰 원본으로 삼는 TOFU는 허용하지 않는다.
-- [ ] repository root에서 다음 명령을 실행한다. 모두 expected exit 0이다.
+  결과를 신뢰 원본으로 삼는 TOFU는 허용하지 않는다. H2 POM/JAR의 중앙
+  `.sha256`가 404인 경우 `scripts/verify_upstream_provenance.py`가 SHA-1
+  sidecar, PGP `.asc`, pinned signer fingerprint를 모두 확인하며 H2의
+  미게시 `.module`은 명시적으로 허용한다.
+- [x] repository root에서 다음 명령을 실행한다. 모두 expected exit 0이다.
   ./gradlew -p consumer-fixtures/exposed-161-jdbc dependencies --configuration testRuntimeClasspath --no-daemon --no-configuration-cache
   ./gradlew -p consumer-fixtures/exposed-161-jdbc dependencyInsight --dependency org.jetbrains.exposed --configuration testRuntimeClasspath --no-daemon --no-configuration-cache
   ./gradlew -p consumer-fixtures/exposed-161-jdbc compileTestKotlin test --no-daemon --no-configuration-cache
-- [ ] graph에 1.6.1 좌표만 selected 되고 exposed-r2dbc, exposed-dao-r2dbc,
+  python3 consumer-fixtures/exposed-161-jdbc/scripts/verify_upstream_provenance.py
+- [x] graph에 1.6.1 좌표만 selected 되고 exposed-r2dbc, exposed-dao-r2dbc,
   exposed-migration-r2dbc, exposed-migration-jdbc, 그리고
   `io.r2dbc:r2dbc-spi`, `io.r2dbc:r2dbc-pool`, `io.r2dbc:r2dbc-h2`,
   `org.postgresql:r2dbc-postgresql`, `org.mariadb:r2dbc-mariadb`,
   `io.asyncer:r2dbc-mysql`, local workshop artifact가 없음을 assertion한다.
-  POM/JAR/.module checksum은 strict
-  verification으로 재검증한다. 404/version drift/checksum mismatch면 Task 2로
-  진행하지 않고 BLOCKED evidence를 남긴다.
-- [ ] `.github/workflows/ci.yml`에 `consumer-fixture-jdbc` job을 추가한다.
+  POM/JAR/.module checksum은 strict verification으로 재검증한다. `.sha256`
+  404만으로는 차단하지 않지만 SHA-1/PGP mismatch, fingerprint drift 또는
+  expected SHA-256 drift면 Task 2로 진행하지 않고 BLOCKED evidence를 남긴다.
+- [x] `.github/workflows/ci.yml`에 `consumer-fixture-jdbc` job을 추가한다.
   exact-head PR에서 setup-java/setup-gradle 후 위 dependencies,
   dependencyInsight, compileTestKotlin, test 명령을 실행하고 graph/checksum와
   test XML을 `consumer-fixture-${{ github.sha }}-${{ github.run_attempt }}-jdbc-{graph|compile|test|checksum}`
