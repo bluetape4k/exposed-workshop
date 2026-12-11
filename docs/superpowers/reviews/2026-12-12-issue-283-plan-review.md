@@ -17,6 +17,8 @@
 
 재요청에는 같은 reviewer handle과 canonical role route를 사용했다. 현재 `AGENTS.md`의 역할 표는 두 역할을 `gpt-6-luna` / `max`로 설정하지만, receipt에는 개별 native 실행 모델이 기록되지 않는다. 따라서 특정 모델이 실제 subagent 실행에 사용됐다고 주장하지 않는다. 완료되지 않은 lane과 기존 실패 기록을 보존한다.
 
+이 repository lane은 1인 개발자 범위다. workflow는 live human-review subgate를 `N/A (single-developer lane)`로 기록하게 하고, 독립 reviewer 실행이 unavailable이면 main-session inline fallback으로 계속 진행하게 한다. 따라서 이 plan review의 inline verdict는 유효한 fallback이며 독립 attestation을 주장하지 않는다. 사용자가 이 workflow 규칙을 지적했고, 교훈 문서에 같은 재발 방지 규칙을 추가했다.
+
 ## 이전 native review 결과와 조치
 
 이전 완료 native review들은 계획 SHA-256 `d1e1287b56fa2add7611de5f6162fbc66a0e75fe2869e2d50d784508aa276709`을 검토했다. 이 finding들은 수정 방향을 정하는 근거이며 현재 계획의 최종 판정은 아래 exact-hash inline review에 따른다.
@@ -70,4 +72,4 @@ Inline verdict: PASS; P0=0, P1=0.
 
 - **Trusted CI:** 별도 trusted verifier 이슈/PR은 아직 등록되지 않았다. 등록·배포되기 전까지 #283 artifact는 diagnostic-only다.
 - **실행 범위:** 이 단계에서는 코드, README, workflow, build, project test, CI, PR, push, merge를 실행하지 않았다.
-- **Review provenance:** 이전 계획의 여섯 관점 inline review를 최신 계획 hash에 맞춰 재확인하고, closure schema/encoding 변경을 delta 검토했다. 과거 완료 native review는 이전 계획 hash에서만 유효한 독립 evidence다. 현재 Developer/API 재요청은 사용량 제한 뒤 재시도했으나 verdict 미도착이고, Build/CI 재요청도 verdict를 받지 못했다. 두 관점은 독립 완료로 계산하지 않는다.
+- **Review provenance:** 이전 계획의 여섯 관점 inline review를 최신 계획 hash에 맞춰 재확인하고, closure schema/encoding 변경을 delta 검토했다. 과거 완료 native review는 이전 계획 hash에서만 유효한 독립 evidence다. 현재 Developer/API 재요청은 사용량 제한 뒤 재시도했으나 verdict 미도착이고, Build/CI 재요청도 verdict를 받지 못했다. 1인 개발자 workflow에서는 inline fallback을 적용하므로 이 unavailable 결과만으로 delivery를 막지 않는다. workflow receipt의 현재 `PENDING`은 최초 미파견 취소 증거와 component/check/main-verification 등록이 빠진 데서 발생한다.

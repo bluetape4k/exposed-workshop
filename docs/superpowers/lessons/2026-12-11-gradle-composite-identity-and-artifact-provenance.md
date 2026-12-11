@@ -11,6 +11,7 @@
 - `ResolvedArtifactResult`는 artifact 파일을 제공하지만 repository나 HTTP URL chain을 제공하지 않는다. `configuredRepositoryUrl`과 `configuredArtifactUrl`은 Gradle 설정값으로 보존하고, 별도 fetcher는 요청마다 redirect의 모든 hop을 기록한다. 기본은 redirect 거부이며 필요한 redirect는 HTTPS, 승인 host, 동일 Maven path, hop 상한을 전부 만족해야 한다. 최종 URL만 확인하면 중간의 host 변경이나 HTTPS downgrade가 숨을 수 있다. 근거: [ResolvedArtifactResult API](https://docs.gradle.org/9.9.3/javadoc/org/gradle/api/artifacts/result/ResolvedArtifactResult.html).
 - Snapshot dependency 안전성은 Bluetape artifact list만 고정해서 완성되지 않는다. 승인한 전체 G:A:V와 dependency edge closure와 비교하고, 정확한 artifact bytes에 대한 detached signature, 허용 signer/subkey와 key digest를 확인한다. Metadata/request/byte/time 한도와 streaming artifact hashing도 적용한다.
 - PR workflow가 만든 `status.json`은 그 PR workflow 코드가 바꿀 수 있으므로 diagnostic evidence로만 취급한다. 정확한 run/head/job와 downloaded files를 독립적으로 검증하는 required check는 protected default-branch workflow가 배포된 뒤에만 authoritative가 된다. 현재 workshop에는 그런 verifier가 없어 별도 선행 issue로 기록한다.
+- 1인 개발자 lane에서 독립 reviewer 실행이 실패하면 `$bluetape-workflow`의 bounded recovery 뒤 main-session inline review로 계속 진행한다. exact-head findings, P0/P1, 검증 증거와 reviewer/model provenance를 보고서에 남기고, 실패한 native lane은 `lane-resolve --inline-report`로 원래 상태를 보존해 기록한다. inline 결과는 별도 reviewer attestation이라고 표현하지 않는다. reviewer가 unavailable하다는 이유만으로 새 reviewer loop를 계속하거나 delivery를 막지 말고, 남은 CI·문서·artifact gate를 진행한다. 이 규칙은 본 작업 중 독립 리뷰 부재를 blocker로 취급한 뒤 사용자가 workflow fallback을 지적한 데서 확인했다.
 - `GITHUB_SHA`는 run의 checkout/head SHA를 뜻하므로 receipt에서는 `runHeadSha`로 기록한다. workflow 파일 경로는 exact run attempt API에서 읽고, 그 응답의 연결된 PR에서 source head를 가져온다. `gh pr view`의 현재 head만 읽으면 run 당시 head와 달라질 수 있다. Attempt별 job/step 결과는 [run attempt API](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt)와 [attempt별 jobs API](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)에서 확인한다. Artifact API는 run 기준 목록이므로 이름에 run attempt를 넣고 정확히 하나인지 검사한다. 로컬 checksum 비교에는 macOS에서도 있는 `shasum -a 256`을 쓴다.
 - CI artifact read-back은 implementation PR/CI의 별도 delivery 단계다. 계획 작성과 문서 검증 중에 완료한 것으로 표시하지 않는다. Read-back은 정확한 run attempt, workflow/job, source head, 각 graph check/log, JUnit count, receipt hash와 파일 내용을 읽는다. Bundle을 untrusted input으로 취급해 허용 경로, 일반 파일, 파일 수와 전체 크기를 검사한 뒤 파싱한다.
 
@@ -23,6 +24,7 @@
 3. BOM/DAO의 Bluetape 좌표뿐 아니라 선택된 전체 dependency G:A:V와 edge를 승인 baseline과 비교한다. New edge는 자동 승인하지 않는다.
 4. CI result와 logs는 PR이 만들 수 있음을 고려한다. protected verifier가 설치되기 전에는 status artifact를 attestation이나 required check로 설명하지 않는다.
 5. CI helper receipt를 수정할 때는 target worktree의 `pwd`와 receipt를 확인한다. Helper 호출이 실패하면 retry 전에 같은 worktree에서 receipt를 다시 검증하고, `--expected-head`에는 Git SHA가 아니라 직전 `mutation-check`가 반환한 receipt checksum을 쓴다.
+6. 1인 개발자 lane의 reviewer unavailability는 bounded inline fallback으로 처리한다. 정확한 head와 verdict를 검증하고, fallback provenance를 명시하며, native receipt 상태를 성공으로 바꾸지 않는다. 남은 적용 가능 gate는 계속 진행하고, workflow receipt가 불완전하면 그 구체적인 증거 결손을 이유로 `PENDING`을 기록한다.
 
 ## 검증 및 범위
 
