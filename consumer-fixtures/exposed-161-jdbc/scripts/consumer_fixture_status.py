@@ -111,6 +111,7 @@ def junit_counts(root: Path) -> dict[str, Any]:
 
 
 def load_graph_results(path: Path, evidence_root: Path) -> tuple[list[dict[str, Any]], list[str], int]:
+    evidence_root = evidence_root.resolve()
     if not path.is_file() or path.is_symlink():
         raise StatusError(f"graph result is missing: {path}")
     try:
@@ -128,6 +129,7 @@ def load_graph_results(path: Path, evidence_root: Path) -> tuple[list[dict[str, 
         log_path = Path(str(item.get("logPath", "")))
         if not log_path.is_absolute():
             log_path = evidence_root / log_path
+        log_path = log_path.resolve()
         digest = file_sha256(log_path)
         total_bytes += log_path.stat().st_size
         logs.append(str(log_path))
@@ -141,6 +143,7 @@ def load_graph_results(path: Path, evidence_root: Path) -> tuple[list[dict[str, 
 
 def finalize(args: argparse.Namespace) -> int:
     output = Path(args.output)
+    evidence_root = Path(args.evidence_root).resolve()
     if not output.is_file():
         raise StatusError(f"initial status receipt is missing: {output}")
     receipt = json.loads(output.read_text(encoding="utf-8"))
@@ -161,15 +164,16 @@ def finalize(args: argparse.Namespace) -> int:
     receipt["steps"] = normalized_steps
     if args.graph_results:
         try:
-            checks, _, _ = load_graph_results(Path(args.graph_results), Path(args.evidence_root))
+            checks, _, _ = load_graph_results(Path(args.graph_results), evidence_root)
             receipt["graphChecks"] = checks
         except StatusError:
             receipt["evidenceCompleteness"] = {"complete": False, "missingFiles": [args.graph_results]}
     if args.resolved_artifact_receipt:
         receipt_path = Path(args.resolved_artifact_receipt)
         if receipt_path.is_file() and not receipt_path.is_symlink():
+            receipt_path = receipt_path.resolve()
             receipt["resolvedArtifactReceipt"] = {
-                "path": str(receipt_path.relative_to(Path(args.evidence_root))),
+                "path": str(receipt_path.relative_to(evidence_root)),
                 "sha256": file_sha256(receipt_path, max_bytes=MAX_EVIDENCE_BYTES),
             }
     receipt["junit"] = junit_counts(Path(args.junit_root))
