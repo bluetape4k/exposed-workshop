@@ -112,7 +112,8 @@ jobs:
     needs: validate-wrapper
     env:
       FIXTURE: consumer-fixtures/exposed-161-jdbc
-      EVIDENCE_DIR: consumer-fixtures/exposed-161-jdbc/build/consumer-fixture-evidence
+      EVIDENCE_DIR: ${{ github.workspace }}/.ci/consumer-fixture-evidence
+      SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       GRADLE_OPTS: "-Dorg.gradle.daemon=false"
     steps:
       - uses: actions/checkout@v7
@@ -131,88 +132,93 @@ jobs:
           gradle-version: wrapper
           cache-read-only: true
 
-      - name: Verify upstream checksum and PGP fallback
+      - name: Initialize JDBC fixture status
         run: |
           mkdir -p "$EVIDENCE_DIR"
+          cp "$FIXTURE/gradle/verification-metadata.xml" "$EVIDENCE_DIR/verification-metadata.xml"
+          python3 "$FIXTURE/scripts/consumer_fixture_status.py" \
+            --initialize --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --repository "$GITHUB_REPOSITORY" --workflow "$GITHUB_WORKFLOW" \
+            --job "$GITHUB_JOB" --event "$GITHUB_EVENT_NAME" \
+            --run-head-sha "$GITHUB_SHA" --source-head-sha "$SOURCE_HEAD_SHA" \
+            --output "$EVIDENCE_DIR/status.json"
+
+      - name: Verify upstream provenance
+        id: provenance
+        run: |
           python3 "$FIXTURE/scripts/verify_upstream_provenance.py" \
-            | tee "$EVIDENCE_DIR/checksum.log"
+            --root "$FIXTURE/scripts" 2>&1 | tee "$EVIDENCE_DIR/checksum.log"
 
-      - name: Resolve published consumer graph
+      - name: Verify published graph
+        id: graph
         run: |
-          mkdir -p "$EVIDENCE_DIR"
-          {
-            ./gradlew -p "$FIXTURE" dependencies \
-              --configuration testRuntimeClasspath --refresh-dependencies \
-              --no-daemon --no-configuration-cache
-            ./gradlew -p "$FIXTURE" dependencyInsight \
-              --dependency org.jetbrains.exposed \
-              --configuration testRuntimeClasspath --refresh-dependencies \
-              --no-daemon --no-configuration-cache
-          } 2>&1 | tee "$EVIDENCE_DIR/graph.log"
+          python3 "$FIXTURE/scripts/run_consumer_graph_checks.py" \
+            --gradle ./gradlew --fixture "$FIXTURE" \
+            --results-path "$EVIDENCE_DIR/graph-results.json" \
+            --resolved-receipt-path "$EVIDENCE_DIR/verified-snapshot-artifacts.json" \
+            --log-dir "$EVIDENCE_DIR/graph-logs" \
+            --command-timeout-seconds 600 --max-log-bytes 1048576 \
+            --max-evidence-bytes 16777216
 
-      - name: Assert published JDBC graph
+      - name: Compile JDBC consumer
+        id: compile
         run: |
-          mkdir -p "$EVIDENCE_DIR"
-          ./gradlew -p "$FIXTURE" assertPublishedGraph \
-            --refresh-dependencies --dependency-verification=strict \
-            --no-daemon --no-configuration-cache \
-            2>&1 | tee "$EVIDENCE_DIR/positive-graph.log"
-
-      - name: Compile positive JDBC consumer
-        run: |
-          mkdir -p "$EVIDENCE_DIR"
           ./gradlew -p "$FIXTURE" compileTestKotlin \
-            --refresh-dependencies --dependency-verification=strict \
-            --no-daemon --no-configuration-cache \
-            2>&1 | tee "$EVIDENCE_DIR/positive-compile.log"
+            --offline --dependency-verification=strict \
+            --no-daemon --no-configuration-cache 2>&1 | tee "$EVIDENCE_DIR/positive-compile.log"
 
-      - name: Run positive JDBC consumer tests
+      - name: Test JDBC consumer
+        id: test
         run: |
-          mkdir -p "$EVIDENCE_DIR"
           ./gradlew -p "$FIXTURE" cleanTest test \
-            --refresh-dependencies --dependency-verification=strict \
-            --no-daemon --no-configuration-cache \
-            2>&1 | tee "$EVIDENCE_DIR/positive-test.log"
+            --offline --dependency-verification=strict \
+            --no-daemon --no-configuration-cache 2>&1 | tee "$EVIDENCE_DIR/positive-test.log"
 
-      - name: Upload graph evidence
+      - name: Stage JDBC JUnit evidence
         if: always()
-        uses: actions/upload-artifact@v7
+        run: |
+          mkdir -p "$EVIDENCE_DIR/junit"
+          if compgen -G "$FIXTURE/build/test-results/test/*.xml" > /dev/null; then
+            cp "$FIXTURE"/build/test-results/test/*.xml "$EVIDENCE_DIR/junit/"
+          fi
+
+      - name: Finalize JDBC fixture status
+        if: always()
+        env:
+          PROVENANCE_OUTCOME: ${{ steps.provenance.outcome }}
+          GRAPH_OUTCOME: ${{ steps.graph.outcome }}
+          COMPILE_OUTCOME: ${{ steps.compile.outcome }}
+          TEST_OUTCOME: ${{ steps.test.outcome }}
+        run: |
+          python3 "$FIXTURE/scripts/consumer_fixture_status.py" \
+            --finalize --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --repository "$GITHUB_REPOSITORY" --workflow "$GITHUB_WORKFLOW" \
+            --job "$GITHUB_JOB" --event "$GITHUB_EVENT_NAME" \
+            --run-head-sha "$GITHUB_SHA" --source-head-sha "$SOURCE_HEAD_SHA" \
+            --provenance-outcome "$PROVENANCE_OUTCOME" --graph-outcome "$GRAPH_OUTCOME" \
+            --compile-outcome "$COMPILE_OUTCOME" --test-outcome "$TEST_OUTCOME" \
+            --graph-results "$EVIDENCE_DIR/graph-results.json" \
+            --resolved-artifact-receipt "$EVIDENCE_DIR/verified-snapshot-artifacts.json" \
+            --evidence-root "$EVIDENCE_DIR" --log-dir "$EVIDENCE_DIR/graph-logs" \
+            --junit-root "$EVIDENCE_DIR/junit" --output "$EVIDENCE_DIR/status.json"
+
+      - name: Upload JDBC evidence bundle
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: consumer-fixture-${{ github.sha }}-${{ github.run_attempt }}-jdbc-graph
+          name: consumer-fixture-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-${{ env.SOURCE_HEAD_SHA }}-jdbc-evidence
           path: |
-            ${{ env.EVIDENCE_DIR }}/graph.log
-            ${{ env.EVIDENCE_DIR }}/positive-graph.log
-            ${{ env.FIXTURE }}/gradle/verification-metadata.xml
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload compile evidence
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: consumer-fixture-${{ github.sha }}-${{ github.run_attempt }}-jdbc-compile
-          path: ${{ env.EVIDENCE_DIR }}/positive-compile.log
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload test evidence
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: consumer-fixture-${{ github.sha }}-${{ github.run_attempt }}-jdbc-test
-          path: |
+            ${{ env.EVIDENCE_DIR }}/status.json
+            ${{ env.EVIDENCE_DIR }}/graph-results.json
+            ${{ env.EVIDENCE_DIR }}/graph-logs/**
+            ${{ env.EVIDENCE_DIR }}/checksum.log
+            ${{ env.EVIDENCE_DIR }}/positive-compile.log
             ${{ env.EVIDENCE_DIR }}/positive-test.log
-            ${{ env.FIXTURE }}/build/test-results/test/*.xml
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload checksum evidence
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: consumer-fixture-${{ github.sha }}-${{ github.run_attempt }}-jdbc-checksum
-          path: ${{ env.EVIDENCE_DIR }}/checksum.log
-          if-no-files-found: error
+            ${{ env.EVIDENCE_DIR }}/resolved-snapshot-artifacts.json
+            ${{ env.EVIDENCE_DIR }}/verified-snapshot-artifacts.json
+            ${{ env.EVIDENCE_DIR }}/verification-metadata.xml
+            ${{ env.EVIDENCE_DIR }}/junit/**
+          if-no-files-found: warn
           retention-days: 14
 
   # ── 3. 테스트 — DB 매트릭스 병렬 실행 ──────────────────────────────────────

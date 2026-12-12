@@ -2,6 +2,7 @@ package consumer
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import io.bluetape4k.exposed.dao.idValue
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import org.jetbrains.exposed.v1.core.dao.id.IntIdTable
@@ -39,6 +40,8 @@ class Exposed161JdbcConsumerTest {
                 this.payload = payload
             }
             created.flush()
+
+            assertEquals(created.id.value, created.idValue)
 
             val row = Users.selectAll().where { Users.id eq created.id }.single()
             assertFalse(row[Users.password].encodedValue.contains("secret"))
