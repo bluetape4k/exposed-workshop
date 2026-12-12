@@ -15,6 +15,22 @@ The Exposed DAO pattern provides ORM-style data access via an `IntIdTable` and `
 - Prevent relationship-query N+1 patterns with `.with()` eager loading.
 - Use DAO inside coroutine transactions based on `newSuspendedTransaction`.
 
+<!-- BACKEND-CHOICE-TABLE:START -->
+## Choosing JDBC or R2DBC
+
+Choose the backend from the application-owned connection boundary. Coroutine
+syntax alone does not make a JDBC DAO example an R2DBC example.
+
+| Backend | Caller-owned connection boundary | DAO transaction/API contract |
+|---|---|---|
+| JDBC | `DataSource` and JDBC `Database` | `transaction { }`, `IntEntity`, and `IntEntityClass`; `newSuspendedTransaction { }` remains JDBC because its receiver is `JdbcTransaction`. |
+| R2DBC | `ConnectionFactory` and `R2dbcDatabase` | `suspendTransaction { }` / `withTransaction { }`, `bluetape4k-exposed-r2dbc-dao`, and the `ExperimentalR2dbcDaoApi` opt-in. See the [R2DBC core README](https://github.com/bluetape4k/bluetape4k-exposed/blob/develop/exposed/r2dbc/README.md), [R2DBC DAO README](https://github.com/bluetape4k/bluetape4k-exposed/blob/develop/exposed/r2dbc-dao/README.md), and [production API issue #1004](https://github.com/bluetape4k/bluetape4k-exposed/issues/1004). |
+
+This chapter and its `newSuspendedTransaction` examples are the JDBC column.
+Use the R2DBC-specific artifact and transaction API together; do not infer the
+backend from `suspend` alone.
+<!-- BACKEND-CHOICE-TABLE:END -->
+
 ## Prerequisites
 
 - [`../exposed-sql-example/README.md`](../exposed-sql-example/README.md)

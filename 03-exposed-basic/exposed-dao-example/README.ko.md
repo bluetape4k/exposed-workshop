@@ -15,6 +15,22 @@ Exposed DAO 패턴은 `IntIdTable`과 `IntEntity`/`IntEntityClass` 쌍으로 ORM
 - `.with()` eager loading으로 관계 조회의 N+1 패턴을 방지한다.
 - `newSuspendedTransaction` 기반 코루틴 트랜잭션에서 DAO를 사용한다.
 
+<!-- BACKEND-CHOICE-TABLE:START -->
+## JDBC와 R2DBC 선택
+
+애플리케이션이 소유한 connection 경계를 기준으로 backend를 선택합니다.
+코루틴 문법만 사용했다고 JDBC DAO 예제가 R2DBC가 되지는 않습니다.
+
+| Backend | 호출자가 소유하는 connection 경계 | DAO 트랜잭션/API 계약 |
+|---|---|---|
+| JDBC | `DataSource`와 JDBC `Database` | `transaction { }`, `IntEntity`, `IntEntityClass`를 사용하며, receiver가 `JdbcTransaction`이므로 `newSuspendedTransaction { }`도 JDBC입니다. |
+| R2DBC | `ConnectionFactory`와 `R2dbcDatabase` | `suspendTransaction { }` / `withTransaction { }`, `bluetape4k-exposed-r2dbc-dao`, `ExperimentalR2dbcDaoApi` opt-in을 함께 사용합니다. [R2DBC core README](https://github.com/bluetape4k/bluetape4k-exposed/blob/develop/exposed/r2dbc/README.md), [R2DBC DAO README](https://github.com/bluetape4k/bluetape4k-exposed/blob/develop/exposed/r2dbc-dao/README.md), [production API issue #1004](https://github.com/bluetape4k/bluetape4k-exposed/issues/1004)를 참고하세요. |
+
+이 장과 `newSuspendedTransaction` 예제는 JDBC 열에 해당합니다. `suspend`만
+보고 backend를 추론하지 말고 R2DBC 전용 artifact와 트랜잭션 API를 함께
+선택하세요.
+<!-- BACKEND-CHOICE-TABLE:END -->
+
 ## 선수 지식
 
 - [`../exposed-sql-example/README.md`](../exposed-sql-example/README.md)

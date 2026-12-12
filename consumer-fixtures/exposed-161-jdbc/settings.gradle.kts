@@ -22,6 +22,22 @@ dependencyResolutionManagement {
                 artifact()
             }
         }
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "centralSnapshots"
+                    url = uri("https://central.sonatype.com/repository/maven-snapshots/")
+                    metadataSources {
+                        gradleMetadata()
+                        mavenPom()
+                    }
+                }
+            }
+            filter {
+                includeGroup("io.github.bluetape4k")
+                includeGroup("io.github.bluetape4k.exposed")
+            }
+        }
     }
 }
 

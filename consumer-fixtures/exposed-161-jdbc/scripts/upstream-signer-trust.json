@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "status": "verified",
+  "reason": "공식 프로젝트 README의 signing key ID와 keys.openpgp.org가 반환한 동일 키의 전체 fingerprint를 대조했습니다.",
+  "repositoryUrl": "https://github.com/bluetape4k/bluetape4k-exposed",
+  "documentUrl": "https://github.com/bluetape4k/bluetape4k-projects/blob/develop/README.md",
+  "documentRawUrl": "https://raw.githubusercontent.com/bluetape4k/bluetape4k-projects/develop/README.md",
+  "publicKeyUrl": "https://keys.openpgp.org/vks/v1/by-keyid/7CF28E155C6DF399",
+  "signingSubkeyIdHint": "5C6DF399",
+  "primaryFingerprint": "40E172406BFA7D177FC9457E7CF28E155C6DF399",
+  "allowedSubkeyFingerprints": [
+    "E31351B4701F48973E228E273C630080C5698886"
+  ],
+  "publicKeySha256": "b51ed7be1093fabd1634ef67f2ed21a264bbfc2f94ae8f718f35b2bcca101a0f",
+  "documentSha256": "dd693c02caf015059d53d0eb11d0c0b602761ad5b1eb07623fdded0b42454b6d",
+  "verifiedAt": "2026-12-12"
+}
