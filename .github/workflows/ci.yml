@@ -146,6 +146,7 @@ jobs:
       - name: Verify upstream provenance
         id: provenance
         run: |
+          set -o pipefail
           python3 "$FIXTURE/scripts/verify_upstream_provenance.py" \
             --root "$FIXTURE/scripts" 2>&1 | tee "$EVIDENCE_DIR/checksum.log"
 
@@ -163,15 +164,17 @@ jobs:
       - name: Compile JDBC consumer
         id: compile
         run: |
+          set -o pipefail
           ./gradlew -p "$FIXTURE" compileTestKotlin \
-            --offline --dependency-verification=strict \
+            --refresh-dependencies --dependency-verification=strict \
             --no-daemon --no-configuration-cache 2>&1 | tee "$EVIDENCE_DIR/positive-compile.log"
 
       - name: Test JDBC consumer
         id: test
         run: |
+          set -o pipefail
           ./gradlew -p "$FIXTURE" cleanTest test \
-            --offline --dependency-verification=strict \
+            --refresh-dependencies --dependency-verification=strict \
             --no-daemon --no-configuration-cache 2>&1 | tee "$EVIDENCE_DIR/positive-test.log"
 
       - name: Stage JDBC JUnit evidence
