@@ -3,12 +3,17 @@ package exposed.shared.tests
 import io.bluetape4k.junit5.coroutines.runSuspendIO
 import io.bluetape4k.logging.KLogging
 import io.bluetape4k.assertions.shouldBeEqualTo
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import org.jetbrains.exposed.v1.core.dao.id.IntIdTable
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.junit.jupiter.api.Nested
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * [WithTables] 및 [WithTablesSuspending] 헬퍼의 동작을 검증하는 테스트 클래스.
@@ -75,6 +80,27 @@ class WithTablesTest {
             withTablesSuspending(testDB, TestTable) { db ->
                 db shouldBeEqualTo testDB
             }
+        }
+
+        @Test
+        fun `withSuspendedTables should serialize shared database lifecycle`() = runSuspendIO {
+            val active = AtomicInteger()
+            val maxActive = AtomicInteger()
+
+            coroutineScope {
+                List(2) {
+                    async {
+                        withTablesSuspending(TestDB.H2, TestTable) {
+                            val current = active.incrementAndGet()
+                            maxActive.updateAndGet { previous -> maxOf(previous, current) }
+                            delay(25)
+                            active.decrementAndGet()
+                        }
+                    }
+                }.forEach { it.await() }
+            }
+
+            maxActive.get() shouldBeEqualTo 1
         }
     }
 }
