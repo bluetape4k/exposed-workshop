@@ -1,0 +1,43 @@
+{
+  "kind": "sequence",
+  "source": {
+    "question": "How does the JDBC consumer detect a stale version and retry with a fresh snapshot?",
+    "revision": "feat/issue-284-jdbc-optimistic-lock",
+    "paths": [
+      "05-exposed-dml/01-dml/src/test/kotlin/exposed/examples/dml/Ex24_OptimisticLock.kt",
+      "05-exposed-dml/01-dml/src/test/kotlin/exposed/examples/dml/OptimisticLockingExample.kt",
+      "05-exposed-dml/01-dml/README.md",
+      "05-exposed-dml/01-dml/README.ko.md"
+    ]
+  },
+  "nodes": [
+    {"id": "test", "label": "Test method", "source": "Ex24_OptimisticLock.kt"},
+    {"id": "fixture", "label": "withTables", "source": "Ex24_OptimisticLock.kt"},
+    {"id": "writer-a", "label": "Writer A", "source": "Ex24_OptimisticLock.kt"},
+    {"id": "writer-b", "label": "Writer B", "source": "Ex24_OptimisticLock.kt"},
+    {"id": "dsl", "label": "JdbcOptimisticLockingRepository", "source": "OptimisticLockingExample.kt"},
+    {"id": "db", "label": "Dialect DB", "source": "OptimisticLockingExample.kt"},
+    {"id": "assertions", "label": "Assertions", "source": "Ex24_OptimisticLock.kt"}
+  ],
+  "edges": [
+    {"id": "test-fixture", "from": "test", "to": "fixture", "kind": "call", "source": "Ex24_OptimisticLock.kt"},
+    {"id": "fixture-dsl", "from": "fixture", "to": "dsl", "kind": "call", "source": "Ex24_OptimisticLock.kt"},
+    {"id": "dsl-db-insert", "from": "dsl", "to": "db", "kind": "write", "source": "OptimisticLockingExample.kt"},
+    {"id": "db-dsl-snapshot", "from": "db", "to": "dsl", "kind": "return", "source": "OptimisticLockingExample.kt"},
+    {"id": "writer-a-dsl", "from": "writer-a", "to": "dsl", "kind": "call", "source": "OptimisticLockingExample.kt"},
+    {"id": "dsl-db-winner", "from": "dsl", "to": "db", "kind": "write", "source": "OptimisticLockingExample.kt"},
+    {"id": "db-dsl-winner", "from": "db", "to": "dsl", "kind": "return", "source": "OptimisticLockingExample.kt"},
+    {"id": "writer-b-dsl", "from": "writer-b", "to": "dsl", "kind": "call", "source": "OptimisticLockingExample.kt"},
+    {"id": "dsl-db-stale", "from": "dsl", "to": "db", "kind": "write", "source": "OptimisticLockingExample.kt"},
+    {"id": "db-dsl-stale", "from": "db", "to": "dsl", "kind": "return", "source": "OptimisticLockingExample.kt"},
+    {"id": "dsl-writer-b-conflict", "from": "dsl", "to": "writer-b", "kind": "error", "source": "OptimisticLockingExample.kt"},
+    {"id": "writer-b-dsl-refresh", "from": "writer-b", "to": "dsl", "kind": "retry", "source": "Ex24_OptimisticLock.kt"},
+    {"id": "dsl-db-retry", "from": "dsl", "to": "db", "kind": "write", "source": "OptimisticLockingExample.kt"},
+    {"id": "dsl-assertions", "from": "dsl", "to": "assertions", "kind": "assert", "source": "Ex24_OptimisticLock.kt"}
+  ],
+  "behavior": {"branches": 2, "loops": 1},
+  "repairs": [
+    {"target": "stale-branch", "reason": "Keep the affectedRows=0 conflict and fresh-snapshot retry in one chronological frame.", "touches": 1},
+    {"target": "long-identifiers", "reason": "Use subtitle lines for JdbcOptimisticLockingRepository without shortening the production-facing identifier.", "touches": 1}
+  ]
+}

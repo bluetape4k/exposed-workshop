@@ -65,6 +65,32 @@ Cities.update({ Cities.id eq targetId }) {
 }
 ```
 
+### OPTIMISTIC LOCKING (VERSIONED UPDATE)
+
+Use a version column in the `UPDATE` predicate when two consumers may edit the
+same row. The database reports `affectedRows == 0` when the snapshot is stale;
+the consumer then distinguishes a missing row from a version conflict, rolls
+back the failed transaction when needed, reloads the row, and retries.
+
+```kotlin
+val updatedRows = OptimisticDocuments.update({
+    (OptimisticDocuments.id eq snapshot.id) and
+        (OptimisticDocuments.entityVersion eq snapshot.entityVersion)
+}) {
+    it[OptimisticDocuments.title] = newTitle
+    it[OptimisticDocuments.entityVersion] = OptimisticDocuments.entityVersion + 1
+}
+
+check(updatedRows == 1) { "stale snapshot or missing row" }
+```
+
+[`Ex24_OptimisticLock.kt`](src/test/kotlin/exposed/examples/dml/Ex24_OptimisticLock.kt)
+uses two independent snapshots against the real JDBC database to demonstrate a
+successful writer, a stale-writer conflict, missing-row classification, and an
+explicit rollback before retry. The helper uses only Exposed DSL binding; it
+does not compose raw SQL strings. The production repository contract is tracked
+in [bluetape4k-exposed#1005](https://github.com/bluetape4k/bluetape4k-exposed/issues/1005).
+
 ### UPSERT (INSERT OR UPDATE)
 
 ```kotlin
@@ -101,6 +127,10 @@ Cities.deleteWhere { Cities.id eq targetId }
 
 ![CRUD Sequence Diagram diagram](../../docs/images/readme-diagrams/05-exposed-dml-01-dml-sequence-02.png)
 
+## JDBC Optimistic Locking Sequence
+
+![JDBC optimistic locking conflict and retry sequence](../../docs/images/readme-diagrams/05-exposed-dml-01-dml-sequence-03.png)
+
 ## City-User Domain ERD
 
 ![City-User Domain ERD diagram](../../docs/images/readme-diagrams/05-exposed-dml-01-dml-erd-03.png)
@@ -114,6 +144,7 @@ Source location: `src/test/kotlin/exposed/examples/dml`
 | Basic DML       | `Ex01_Select.kt`, `Ex02_Insert.kt`, `Ex03_Update.kt`, `Ex04_Upsert.kt`, `Ex05_Delete.kt`                                                                                                                                            |
 | Advanced SELECT | `Ex06_Exists.kt`, `Ex07_DistinctOn.kt`, `Ex08_Count.kt`, `Ex09_GroupBy.kt`, `Ex10_OrderBy.kt`, `Ex11_Join.kt`                                                                                                                       |
 | Advanced DML    | `Ex12_InsertInto_Select.kt`, `Ex13_Replace.kt`, `Ex14_MergeBase.kt`, `Ex14_MergeTable.kt`, `Ex14_MergeSelect.kt`, `Ex15_Returning.kt`                                                                                               |
+| Concurrency     | `Ex24_OptimisticLock.kt`, `OptimisticLockingExample.kt`                                                                                                                        |
 | Performance/Extension | `Ex16_FetchBatchedResults.kt`, `Ex17_Union.kt`, `Ex20_AdjustQuery.kt`, `Ex21_Arithmetic.kt`, `Ex22_ColumnWithTransform.kt`, `Ex23_Conditions.kt`, `Ex30_Explain.kt`, `Ex40_LateralJoin.kt`, `Ex50_RecursiveCTE.kt`, `Ex51_CteQueryBuilder.kt`, `Ex99_Dual.kt` |
 
 ## Feature Support by DB
@@ -127,6 +158,7 @@ Source location: `src/test/kotlin/exposed/examples/dml`
 | `LATERAL JOIN` | X  | O          | O        | X       |
 | `CTE (WITH)`   | O  | O          | O        | O       |
 | `UPSERT`       | O  | O          | O        | O       |
+| Versioned conditional `UPDATE` | O  | O          | O        | –       |
 
 ## Running Tests
 
@@ -145,6 +177,8 @@ Fast test run targeting H2 only:
 - Run the same query on H2/PostgreSQL/MySQL and record the differences.
 - Modify a `JOIN + GROUP BY + HAVING` combination query yourself.
 - Document fallback strategies for DB-dependent features like `RETURNING`, `MERGE`, and `DISTINCT ON`.
+- Run `Ex24_OptimisticLock` with H2, PostgreSQL, and MySQL V8; inspect the
+  stale-writer conflict and the explicit rollback before retry.
 
 ## Per-DB Notes
 
@@ -152,6 +186,8 @@ Fast test run targeting H2 only:
 - `replace`: MySQL/MariaDB only
 - `returning`: Check DB support before use
 - `merge`: Differences in syntax and support range per DB
+- `Ex24_OptimisticLock`: H2, PostgreSQL, and MySQL V8 are the default tested
+  dialects; MariaDB is not part of this consumer example.
 
 ## Performance and Stability Checkpoints
 

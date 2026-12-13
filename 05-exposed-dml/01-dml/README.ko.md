@@ -65,6 +65,33 @@ Cities.update({ Cities.id eq targetId }) {
 }
 ```
 
+### 낙관적 동시성 제어(version 조건부 UPDATE)
+
+두 consumer가 같은 행을 수정할 수 있다면 `UPDATE` 조건에 version 컬럼을
+포함합니다. 기준 데이터가 오래되면 데이터베이스가 `affectedRows == 0`을
+반환하므로, consumer는 없는 행과 version 충돌을 구분하고 필요할 때 실패한
+트랜잭션을 rollback한 뒤 최신 행을 다시 읽어 재시도합니다.
+
+```kotlin
+val updatedRows = OptimisticDocuments.update({
+    (OptimisticDocuments.id eq snapshot.id) and
+        (OptimisticDocuments.entityVersion eq snapshot.entityVersion)
+}) {
+    it[OptimisticDocuments.title] = newTitle
+    it[OptimisticDocuments.entityVersion] = OptimisticDocuments.entityVersion + 1
+}
+
+check(updatedRows == 1) { "stale snapshot or missing row" }
+```
+
+[`Ex24_OptimisticLock.kt`](src/test/kotlin/exposed/examples/dml/Ex24_OptimisticLock.kt)는
+실제 JDBC 데이터베이스에서 독립 기준 데이터 두 개를 사용해 성공한 writer,
+오래된 writer의 충돌, 없는 행 판별, 명시적 rollback 후 재시도를 보여줍니다.
+helper는 Exposed DSL의 parameter binding만 사용하며 raw SQL 문자열을 조합하지
+않습니다. production repository 계약은
+[bluetape4k-exposed#1005](https://github.com/bluetape4k/bluetape4k-exposed/issues/1005)에서
+추적합니다.
+
 ### UPSERT (INSERT OR UPDATE)
 
 ```kotlin
@@ -101,6 +128,10 @@ Cities.deleteWhere { Cities.id eq targetId }
 
 ![CRUD diagram](../../docs/images/readme-diagrams/05-exposed-dml-01-dml-sequence-02.png)
 
+## JDBC 낙관적 동시성 제어 시퀀스
+
+![JDBC 낙관적 동시성 제어 충돌과 재시도](../../docs/images/readme-diagrams/05-exposed-dml-01-dml-sequence-03.ko.png)
+
 ## City-User 도메인 ERD
 
 ![City-User ERD diagram](../../docs/images/readme-diagrams/05-exposed-dml-01-dml-erd-03.png)
@@ -114,6 +145,7 @@ Cities.deleteWhere { Cities.id eq targetId }
 | 기본 DML | `Ex01_Select.kt`, `Ex02_Insert.kt`, `Ex03_Update.kt`, `Ex04_Upsert.kt`, `Ex05_Delete.kt`                                                                                                                                           |
 | 조회 고급  | `Ex06_Exists.kt`, `Ex07_DistinctOn.kt`, `Ex08_Count.kt`, `Ex09_GroupBy.kt`, `Ex10_OrderBy.kt`, `Ex11_Join.kt`                                                                                                                      |
 | 변경 고급  | `Ex12_InsertInto_Select.kt`, `Ex13_Replace.kt`, `Ex14_MergeBase.kt`, `Ex14_MergeTable.kt`, `Ex14_MergeSelect.kt`, `Ex15_Returning.kt`                                                                                              |
+| 동시성 제어 | `Ex24_OptimisticLock.kt`, `OptimisticLockingExample.kt`                                                                                                                  |
 | 성능/확장  | `Ex16_FetchBatchedResults.kt`, `Ex17_Union.kt`, `Ex20_AdjustQuery.kt`, `Ex21_Arithmetic.kt`, `Ex22_ColumnWithTransform.kt`, `Ex23_Conditions.kt`, `Ex30_Explain.kt`, `Ex40_LateralJoin.kt`, `Ex50_RecursiveCTE.kt`, `Ex51_CteQueryBuilder.kt`, `Ex99_Dual.kt` |
 
 ## DB별 기능 지원 현황
@@ -127,6 +159,7 @@ Cities.deleteWhere { Cities.id eq targetId }
 | `LATERAL JOIN` | X  | O          | O        | X       |
 | `CTE (WITH)`   | O  | O          | O        | O       |
 | `UPSERT`       | O  | O          | O        | O       |
+| version 조건부 `UPDATE` | O  | O          | O        | –       |
 
 ## 실행 방법
 
@@ -145,6 +178,8 @@ Cities.deleteWhere { Cities.id eq targetId }
 - 동일 쿼리를 H2/PostgreSQL/MySQL에서 실행해 결과 차이를 기록한다.
 - `JOIN + GROUP BY + HAVING` 조합 쿼리를 직접 변형해본다.
 - `RETURNING`, `MERGE`, `DISTINCT ON` 같은 DB 의존 기능은 대체 전략을 함께 정리한다.
+- H2, PostgreSQL, MySQL V8에서 `Ex24_OptimisticLock`을 실행하고 오래된
+  writer 충돌과 재시도 전 명시적 rollback을 확인한다.
 
 ## DB별 주의사항
 
@@ -152,6 +187,8 @@ Cities.deleteWhere { Cities.id eq targetId }
 - `replace`: MySQL/MariaDB 전용
 - `returning`: DB 지원 여부 확인 필요
 - `merge`: DB별 문법/지원 범위 차이 존재
+- `Ex24_OptimisticLock`: 기본 테스트 방언은 H2, PostgreSQL, MySQL V8이며
+  MariaDB는 이 consumer 예제 범위에 포함하지 않는다.
 
 ## 성능·안정성 체크포인트
 
