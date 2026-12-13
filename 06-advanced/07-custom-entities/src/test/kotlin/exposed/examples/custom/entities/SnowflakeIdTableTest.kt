@@ -18,10 +18,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.asFlow
-import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.flatMapMerge
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.take
 import io.bluetape4k.assertions.shouldBeEqualTo
 import org.jetbrains.exposed.v1.core.eq
@@ -187,19 +184,15 @@ class SnowflakeIdTableTest: AbstractCustomIdTableTest() {
                 name to age
             }
 
+            // JDBC 트랜잭션은 동시 statement 실행을 지원하지 않으므로 같은 트랜잭션에서 순차 처리합니다.
             entities.asFlow()
-                .buffer(16)
                 .take(entityCount)
-                .flatMapMerge(16) { (name, age) ->
-                    flow {
-                        val insertCount = T1.insertIgnore {
-                            it[T1.name] = name
-                            it[T1.age] = age
-                        }
-                        emit(insertCount)
+                .collect { (name, age) ->
+                    T1.insertIgnore {
+                        it[T1.name] = name
+                        it[T1.age] = age
                     }
                 }
-                .collect()
 
             flushCache()
 
