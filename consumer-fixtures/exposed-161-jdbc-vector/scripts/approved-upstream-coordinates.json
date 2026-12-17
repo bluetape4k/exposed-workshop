@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "baseVersion": "2.2.0-SNAPSHOT",
+  "coordinates": [
+    "io.github.bluetape4k.exposed:bluetape4k-exposed-bom",
+    "io.github.bluetape4k.exposed:bluetape4k-exposed-core",
+    "io.github.bluetape4k.exposed:bluetape4k-exposed-mysql8",
+    "io.github.bluetape4k:bluetape4k-assertions",
+    "io.github.bluetape4k:bluetape4k-core",
+    "io.github.bluetape4k:bluetape4k-coroutines",
+    "io.github.bluetape4k:bluetape4k-idgenerators",
+    "io.github.bluetape4k:bluetape4k-junit5",
+    "io.github.bluetape4k:bluetape4k-logging",
+    "io.github.bluetape4k:bluetape4k-virtualthread-api",
+    "io.github.bluetape4k:bluetape4k-virtualthread-jdk25"
+  ]
+}
