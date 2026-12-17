@@ -9,9 +9,18 @@ import io.bluetape4k.exposed.mysql8.vector.MysqlVectorSupport
 import io.bluetape4k.exposed.mysql8.vector.mysqlCosineDistance
 import io.bluetape4k.exposed.mysql8.vector.mysqlVector
 import io.bluetape4k.junit5.coroutines.runSuspendIO
+import io.mockk.every
+import io.mockk.mockk
+import org.jetbrains.exposed.v1.core.DatabaseApi
+import org.jetbrains.exposed.v1.core.InternalApi
 import org.jetbrains.exposed.v1.core.QueryBuilder
 import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.core.Transaction
+import org.jetbrains.exposed.v1.core.Version
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.transactions.withThreadLocalTransaction
+import org.jetbrains.exposed.v1.core.vendors.DatabaseDialect
+import org.jetbrains.exposed.v1.core.vendors.MysqlDialect
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -71,6 +80,34 @@ class Exposed161JdbcVectorConsumerTest {
 
         assertFailsWith<IllegalStateException> {
             VectorRows.embedding.mysqlCosineDistance(floatArrayOf(0f, 0f, 0f))
+        }
+    }
+
+    @Test
+    @OptIn(InternalApi::class)
+    fun `unsupported MySQL version rejects SQL, literal, and parameter rendering`() {
+        withMockDatabase(MysqlDialect(), Version(8, 4, 0)) {
+            MysqlVectorSupport.isSupported().shouldBeFalse()
+            assertFailsWith<IllegalStateException> { MysqlVectorSupport.requireSupported() }
+            assertFailsWith<IllegalStateException> { VectorRows.embedding.columnType.sqlType() }
+            assertFailsWith<IllegalStateException> {
+                VectorRows.embedding.columnType.valueToString(floatArrayOf(0f, 0f, 0f))
+            }
+            assertFailsWith<IllegalStateException> {
+                VectorRows.embedding.columnType.parameterMarker(floatArrayOf(0f, 0f, 0f))
+            }
+        }
+    }
+
+    @Test
+    @OptIn(InternalApi::class)
+    fun `unsupported dialect rejects SQL and distance expression rendering`() {
+        withMockDatabase(mockk<DatabaseDialect>(), Version(9, 0, 0)) {
+            MysqlVectorSupport.isSupported().shouldBeFalse()
+            assertFailsWith<IllegalStateException> { VectorRows.embedding.columnType.sqlType() }
+            assertFailsWith<IllegalStateException> {
+                VectorRows.embedding.mysqlCosineDistance(floatArrayOf(0f, 0f, 0f))
+            }
         }
     }
 
@@ -138,6 +175,17 @@ class Exposed161JdbcVectorConsumerTest {
     }
 
     private fun requireDatabase(): Database = database ?: error("MYSQL_VECTOR_RUN=true is required")
+
+    @OptIn(InternalApi::class)
+    private fun withMockDatabase(dialect: DatabaseDialect, version: Version, block: () -> Unit) {
+        val transaction = mockk<Transaction>()
+        val database = mockk<DatabaseApi>()
+        every { transaction.db } returns database
+        every { transaction.transactionId } returns "vector-consumer-boundary"
+        every { database.dialect } returns dialect
+        every { database.version } returns version
+        withThreadLocalTransaction(transaction, block)
+    }
 
     private fun withVectorTable(block: () -> Unit) {
         val db = requireDatabase()
