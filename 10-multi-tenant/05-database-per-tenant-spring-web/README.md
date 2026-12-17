@@ -14,9 +14,14 @@ header as the final production trust source; this workshop keeps
 systems should bind tenant identity to authenticated claims or server-side
 session state.
 
+The R2DBC counterpart is tracked in [issue #249](https://github.com/bluetape4k/exposed-r2dbc-workshop/issues/249) and the
+`10-multi-tenant/04-connection-factory-per-tenant-spring-webflux` module in
+[`exposed-r2dbc-workshop`](https://github.com/bluetape4k/exposed-r2dbc-workshop/tree/develop/10-multi-tenant/04-connection-factory-per-tenant-spring-webflux).
+
 ## Dependency
 
-The example consumes the published `2.1.0-20260907.153611-1` snapshot for the
+The example consumes the published timestamped development build
+`2.1.0-20260907.153611-1` for the
 shared tenant JDBC registry:
 
 ```kotlin
@@ -47,6 +52,46 @@ settings, and connects the map to the provider registry factory.
 | Configuration boundary | Spring binding stays in this example; shared support owns normalization, duplicate/missing validation, Hikari creation, and provider factory wiring |
 | Lifecycle | `TenantJdbcResourceRegistry<TenantId>` owns each Hikari `DataSource` and Exposed `Database`, unregisters and closes them in reverse order, and exposes idempotent `close()` through the Spring bean lifecycle |
 | Bootstrap | `InventorySeeder` creates `inventory_items` and seeds distinct rows per tenant database |
+
+## JDBC and R2DBC counterpart
+
+This example is the JDBC counterpart to
+[`exposed-r2dbc-workshop#249`](https://github.com/bluetape4k/exposed-r2dbc-workshop/issues/249).
+The matching WebFlux module is
+[`10-multi-tenant/04-connection-factory-per-tenant-spring-webflux`](https://github.com/bluetape4k/exposed-r2dbc-workshop/tree/develop/10-multi-tenant/04-connection-factory-per-tenant-spring-webflux).
+Both examples keep tenant selection explicit and fail closed; authentication and
+authorization are outside this workshop's scope.
+
+| Policy | JDBC example | R2DBC counterpart |
+|---|---|---|
+| Tenant carrier | Servlet filter and cleaned `ThreadLocal` | Reactor `Context` |
+| Resource lookup | `TenantJdbcResourceRegistry.databaseFor(tenant)` | `TenantR2dbcResourceRegistry.databaseFor(tenant)` |
+| Transaction | `transaction(database = databaseFor(tenant))` | `suspendTransaction(db = databaseFor(tenant))` |
+| Fallback | No default datasource; missing or unknown tenant is an HTTP error | No implicit global or default database when context is missing |
+| Ownership | Registry owns the Hikari datasource and Exposed database and closes them during shutdown | Borrowed and owned registry modes define whether input pools are closed |
+
+The registry lookup is not an authorization decision. The request must already
+have a validated tenant identity before `databaseFor` and the explicit
+`transaction(database = ...)` call are made.
+
+## JDBC/R2DBC Policy Boundary
+
+The two examples keep the same fail-closed tenant policy while using different
+request and transaction carriers. This module is the JDBC consumer; the
+**R2DBC counterpart** is linked above.
+
+| Policy | JDBC example | R2DBC counterpart |
+|---|---|---|
+| Tenant propagation | `TenantFilter` binds the validated `acme` or `globex` tenant in a `ThreadLocal` and clears it in `finally`. | The WebFlux filter binds the validated tenant in Reactor `Context` and does not use a thread-local carrier. |
+| Resource lookup | `TenantJdbcResourceRegistry.databaseFor(tenant)` performs an exact lookup, so tenant A/B resolve to different physical databases. | `TenantR2dbcResourceRegistry.databaseFor(tenant)` performs the corresponding exact lookup for each tenant connection factory/database. |
+| Transaction | The selected database must be passed explicitly as `transaction(database=...)`; the implementation uses `transaction(registry.databaseFor(tenant))` and never relies on an argument-free global transaction. | `suspendTransaction` receives the selected `R2dbcDatabase`; it does not silently select a global database. |
+| Missing/unknown tenant | Missing or unknown tenants fail closed with an HTTP error. **No default datasource** is used for the request path. | Missing or unknown tenants fail closed; the HTTP path has no implicit global database fallback. |
+| Ownership/lifecycle | After the factory returns, `TenantJdbcResourceRegistry` owns each Hikari `DataSource` and Exposed `Database`, unregisters and closes them in reverse order, and exposes idempotent `close()`. Stop accepting new requests and drain in-flight work before Spring closes the registry. | The counterpart distinguishes borrowed resources from owned pools: borrowed resources remain with their application owner, while an owned registry closes only the pools it owns after request drain. |
+| Authentication/authorization scope | This workshop does not implement authentication or authorization. `X-Tenant-ID` is only a routing input; production code must derive the tenant from authenticated claims or server-side session state and authorize it before lookup. | The counterpart keeps the same boundary: transport-level tenant routing is not tenant authorization. |
+
+The exact lookup and explicit transaction boundary are covered by the module
+test command below; there is no fallback from a missing or unknown tenant to
+another tenant's database.
 
 ## Run
 
