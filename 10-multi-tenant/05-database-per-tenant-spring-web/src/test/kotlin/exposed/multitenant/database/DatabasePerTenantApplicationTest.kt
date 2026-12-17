@@ -12,7 +12,10 @@ import exposed.multitenant.database.tenant.TenantFilter
 import exposed.multitenant.database.tenant.TenantId
 import exposed.multitenant.database.tenant.TenantTransaction
 import exposed.shared.tenant.jdbc.TenantJdbcSettings
+import exposed.shared.tenant.jdbc.toTenantJdbcResourceRegistry
+import io.bluetape4k.assertions.shouldNotBeSameInstanceAs
 import io.bluetape4k.exposed.tenant.jdbc.TenantJdbcResourceRegistry
+import io.bluetape4k.exposed.tenant.jdbc.UnknownTenantJdbcResourceException
 import jakarta.servlet.FilterChain
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -35,6 +38,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import kotlin.test.assertFailsWith
 
 @SpringBootTest(
     classes = [
@@ -71,6 +75,30 @@ class DatabasePerTenantApplicationTest(
             .header(TenantFilter.TENANT_HEADER, "globex")
             .exchange()
             .expectStatus().isNotFound
+    }
+
+    @Test
+    fun `registry lookup is exact and fails closed for unknown and closed tenants`() {
+        val standalone = mapOf(
+            "acme" to h2Properties("registry-contract-acme"),
+            "globex" to h2Properties("registry-contract-globex"),
+        ).toTenantJdbcResourceRegistry(
+            parseTenant = { it.trim().lowercase() },
+            expectedTenants = listOf("acme", "globex"),
+        )
+
+        try {
+            standalone.databaseFor("acme") shouldNotBeSameInstanceAs standalone.databaseFor("globex")
+            assertFailsWith<UnknownTenantJdbcResourceException> {
+                standalone.databaseFor("initech")
+            }
+        } finally {
+            standalone.close()
+        }
+
+        assertFailsWith<IllegalStateException> {
+            standalone.databaseFor("acme")
+        }
     }
 
     @Test

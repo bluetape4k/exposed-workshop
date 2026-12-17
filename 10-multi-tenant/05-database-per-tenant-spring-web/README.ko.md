@@ -46,6 +46,45 @@ implementation(libs.exposed.tenant.jdbc.snapshot)
 | Lifecycle | `TenantJdbcResourceRegistry<TenantId>`가 각 Hikari `DataSource`와 Exposed `Database`를 소유하고 역순으로 등록 해제·종료하며, Spring bean lifecycle을 통해 idempotent `close()`를 노출합니다 |
 | Bootstrap | `InventorySeeder`가 tenant database마다 `inventory_items`를 만들고 서로 다른 seed row를 넣습니다 |
 
+## JDBC와 R2DBC 대응 예제
+
+이 예제는
+[`exposed-r2dbc-workshop#249`](https://github.com/bluetape4k/exposed-r2dbc-workshop/issues/249)의
+JDBC 대응 예제입니다. 대응하는 WebFlux 모듈은
+[`10-multi-tenant/04-connection-factory-per-tenant-spring-webflux`](https://github.com/bluetape4k/exposed-r2dbc-workshop/tree/develop/10-multi-tenant/04-connection-factory-per-tenant-spring-webflux)입니다.
+두 예제 모두 tenant 선택을 명시적으로 수행하고 fail-closed를 지키며,
+인증·인가는 이 워크숍의 범위가 아닙니다.
+
+| 정책 | JDBC 예제 | R2DBC 대응 예제 |
+|---|---|---|
+| Tenant 전달 | servlet filter와 정리되는 `ThreadLocal` | Reactor `Context` |
+| Resource 조회 | `TenantJdbcResourceRegistry.databaseFor(tenant)` | `TenantR2dbcResourceRegistry.databaseFor(tenant)` |
+| Transaction | `transaction(database = databaseFor(tenant))` | `suspendTransaction(db = databaseFor(tenant))` |
+| Fallback | 기본 datasource가 없습니다. 누락·미등록 tenant는 HTTP 오류입니다 | context가 없을 때 암묵적인 global/default database를 사용하지 않습니다 |
+| 소유권 | registry가 Hikari datasource와 Exposed database를 소유하고 종료 시 닫습니다 | borrowed/owned registry 모드가 입력 pool 종료 여부를 구분합니다 |
+
+registry 조회 자체는 권한 판단이 아닙니다. `databaseFor`와 명시적인
+`transaction(database = ...)`를 호출하기 전에 요청 tenant identity를
+검증해야 합니다.
+
+## JDBC/R2DBC 정책 경계
+
+두 예제는 요청 전달 방식과 transaction 구현은 다르지만, tenant를 찾지
+못하면 우회하지 않는 fail-closed 정책은 동일하게 유지합니다. 이 모듈은 JDBC
+consumer이고, 위 링크의 **R2DBC 대응 예제**가 비교 대상입니다.
+
+| 정책 | JDBC 예제 | R2DBC 대응 예제 |
+|---|---|---|
+| Tenant 전달 | `TenantFilter`가 검증된 `acme` 또는 `globex`를 `ThreadLocal`에 binding하고 `finally`에서 정리합니다. | WebFlux filter가 검증된 tenant를 Reactor `Context`에 binding하며 thread-local carrier는 사용하지 않습니다. |
+| 리소스 조회 | `TenantJdbcResourceRegistry.databaseFor(tenant)`가 exact lookup을 수행하므로 tenant A/B는 서로 다른 물리 database를 사용합니다. | `TenantR2dbcResourceRegistry.databaseFor(tenant)`가 tenant별 connection factory/database를 동일한 방식으로 exact lookup합니다. |
+| Transaction | 선택한 database를 `transaction(database=...)`에 명시적으로 전달해야 합니다. 구현은 `transaction(registry.databaseFor(tenant))`를 사용하며 인자 없는 global transaction에 의존하지 않습니다. | `suspendTransaction`에 선택한 `R2dbcDatabase`를 전달하며 global database를 암묵적으로 선택하지 않습니다. |
+| Tenant 누락/미등록 | tenant 누락과 미등록은 HTTP 오류로 fail-closed 처리합니다. 요청 경로에는 **기본 datasource가 없습니다**. | tenant 누락과 미등록은 fail-closed 처리하며 HTTP 경로에 암묵적인 global database fallback이 없습니다. |
+| 소유권/수명주기 | factory가 반환한 뒤 `TenantJdbcResourceRegistry`가 각 Hikari `DataSource`와 Exposed `Database`를 소유하고 역순으로 등록 해제·종료하며 idempotent `close()`를 제공합니다. Spring이 registry를 닫기 전에 새 요청을 막고 진행 중인 작업을 drain해야 합니다. | 대응 예제는 borrowed resource와 owned pool을 구분합니다. borrowed resource는 애플리케이션 owner가 계속 소유하고, owned registry는 자신이 소유한 pool만 요청 drain 이후 종료합니다. |
+| 인증·인가 범위 | 이 워크숍은 인증·인가를 구현하지 않습니다. `X-Tenant-ID`는 라우팅 입력일 뿐이며 운영 코드는 인증 claim 또는 서버 측 session에서 tenant를 얻고 lookup 전에 인가해야 합니다. | 대응 예제도 같은 경계를 유지합니다. 전송 계층의 tenant routing은 tenant authorization이 아닙니다. |
+
+아래 module test 명령이 exact lookup과 명시적 transaction 경계를 검증합니다.
+tenant가 누락되거나 미등록되어도 다른 tenant database로 fallback하지 않습니다.
+
 ## 실행
 
 ```bash

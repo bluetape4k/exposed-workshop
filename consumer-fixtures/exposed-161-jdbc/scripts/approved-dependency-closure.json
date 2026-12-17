@@ -249,64 +249,64 @@
       "coordinate": "io.github.bluetape4k.exposed:bluetape4k-exposed-bom:2.2.0-SNAPSHOT",
       "kind": "maven-metadata.xml",
       "sourceUrl": "https://central.sonatype.com/repository/maven-snapshots/io/github/bluetape4k/exposed/bluetape4k-exposed-bom/2.2.0-SNAPSHOT/maven-metadata.xml",
-      "sha256": "c17a0bdf98415f685c6a8e1117a56db4cdf537352a94684dd97a13ed21320958",
-      "uniqueValue": "2.2.0-20261212.102805-16"
+      "sha256": "21ea4d4d5593378f583d9a3d9ca5c2a0326f3c1488c60a798c86ca26891ba97c",
+      "uniqueValue": "2.2.0-20261216.091653-20"
     },
     {
       "coordinate": "io.github.bluetape4k.exposed:bluetape4k-exposed-core:2.2.0-SNAPSHOT",
       "kind": "maven-metadata.xml",
       "sourceUrl": "https://central.sonatype.com/repository/maven-snapshots/io/github/bluetape4k/exposed/bluetape4k-exposed-core/2.2.0-SNAPSHOT/maven-metadata.xml",
-      "sha256": "801b6e75da1f98a7cd65278bd408830f51bcf9864bfa9a3dba4036117ced483c",
-      "uniqueValue": "2.2.0-20261212.102805-16"
+      "sha256": "75bd3f005916d98febbc6339253903827593b0b28f20ebd826f12da42daa11c6",
+      "uniqueValue": "2.2.0-20261216.091653-20"
     },
     {
       "coordinate": "io.github.bluetape4k.exposed:bluetape4k-exposed-dao:2.2.0-SNAPSHOT",
       "kind": "maven-metadata.xml",
       "sourceUrl": "https://central.sonatype.com/repository/maven-snapshots/io/github/bluetape4k/exposed/bluetape4k-exposed-dao/2.2.0-SNAPSHOT/maven-metadata.xml",
-      "sha256": "1c8bc1b0b89dda6e41025c0ff5a7d2d5f36421b7203f8cf138b2663cd9294ca2",
-      "uniqueValue": "2.2.0-20261212.102805-16"
+      "sha256": "d0f219a224d6ce625dfcf42f0f65285cc8a95f03295ae651f614fc0362be90b4",
+      "uniqueValue": "2.2.0-20261216.091653-20"
     },
     {
       "coordinate": "io.github.bluetape4k:bluetape4k-core:2.2.0-SNAPSHOT",
       "kind": "maven-metadata.xml",
       "sourceUrl": "https://central.sonatype.com/repository/maven-snapshots/io/github/bluetape4k/bluetape4k-core/2.2.0-SNAPSHOT/maven-metadata.xml",
-      "sha256": "881f07ea7a62f0d80f82144bcb0479f8f180c4640fb1fa6412108876f30331bd",
-      "uniqueValue": "2.2.0-20261212.093026-22"
+      "sha256": "1ac4f5f5d0277637eb243f287899d8d937087cdb4cfa2ae679dbdd7b4ebd9b63",
+      "uniqueValue": "2.2.0-20261215.140009-25"
     },
     {
       "coordinate": "io.github.bluetape4k:bluetape4k-coroutines:2.2.0-SNAPSHOT",
       "kind": "maven-metadata.xml",
       "sourceUrl": "https://central.sonatype.com/repository/maven-snapshots/io/github/bluetape4k/bluetape4k-coroutines/2.2.0-SNAPSHOT/maven-metadata.xml",
-      "sha256": "f658da5fee61ad09f1644880940c4fed257922aa35bba1aab33cda6b168bc408",
-      "uniqueValue": "2.2.0-20261212.093026-22"
+      "sha256": "0f75b06c700f1bd98eb6a223334f373c482ab1591a797714b63c91760f790302",
+      "uniqueValue": "2.2.0-20261215.140009-25"
     },
     {
       "coordinate": "io.github.bluetape4k:bluetape4k-idgenerators:2.2.0-SNAPSHOT",
       "kind": "maven-metadata.xml",
       "sourceUrl": "https://central.sonatype.com/repository/maven-snapshots/io/github/bluetape4k/bluetape4k-idgenerators/2.2.0-SNAPSHOT/maven-metadata.xml",
-      "sha256": "1fabed9f8d50725c7477ed6c9a57384428523d19e1ecbb0210b2b8d7a267e131",
-      "uniqueValue": "2.2.0-20261212.093026-22"
+      "sha256": "08eb133092db0e45d7e81c1d96eaf071281065652645192fd013af08f35e21ba",
+      "uniqueValue": "2.2.0-20261215.140009-25"
     },
     {
       "coordinate": "io.github.bluetape4k:bluetape4k-logging:2.2.0-SNAPSHOT",
       "kind": "maven-metadata.xml",
       "sourceUrl": "https://central.sonatype.com/repository/maven-snapshots/io/github/bluetape4k/bluetape4k-logging/2.2.0-SNAPSHOT/maven-metadata.xml",
-      "sha256": "8f28bb8258325f4c62afd7eacb49e6ce6735a4c3ca4261dcce27d3e867d17f69",
-      "uniqueValue": "2.2.0-20261212.093026-22"
+      "sha256": "96606d4f07c55fa5914ff015cc37a70d4f2268ef4eef0432a6f111270bba0ad2",
+      "uniqueValue": "2.2.0-20261215.140009-25"
     },
     {
       "coordinate": "io.github.bluetape4k:bluetape4k-virtualthread-api:2.2.0-SNAPSHOT",
       "kind": "maven-metadata.xml",
       "sourceUrl": "https://central.sonatype.com/repository/maven-snapshots/io/github/bluetape4k/bluetape4k-virtualthread-api/2.2.0-SNAPSHOT/maven-metadata.xml",
-      "sha256": "62d2a31bd07146c2b48dcfe5090b2e072e5c9462f3df2a3f5c5c6ec8608aaa8c",
-      "uniqueValue": "2.2.0-20261212.093026-22"
+      "sha256": "0bef79f98c410b901e450c0e193168dc2957aafb79b514c09fcdebc209efc4d7",
+      "uniqueValue": "2.2.0-20261215.140009-25"
     },
     {
       "coordinate": "io.github.bluetape4k:bluetape4k-virtualthread-jdk25:2.2.0-SNAPSHOT",
       "kind": "maven-metadata.xml",
       "sourceUrl": "https://central.sonatype.com/repository/maven-snapshots/io/github/bluetape4k/bluetape4k-virtualthread-jdk25/2.2.0-SNAPSHOT/maven-metadata.xml",
-      "sha256": "80be148dd16a0351db9a590663055dd202bedc307c9dd8fbc344a2ca1289d446",
-      "uniqueValue": "2.2.0-20261212.093026-22"
+      "sha256": "eeadebb55558716158906e6f1187842c46fcfd6ebeef6624322cf267ed91b925",
+      "uniqueValue": "2.2.0-20261215.140009-25"
     }
   ]
 }
