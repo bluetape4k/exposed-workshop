@@ -3,20 +3,23 @@ package exposed.examples.jpa.ex07_version
 import exposed.shared.tests.AbstractExposedTest
 import exposed.shared.tests.TestDB
 import exposed.shared.tests.withTables
-import io.bluetape4k.exposed.dao.entityToStringBuilder
-import io.bluetape4k.exposed.dao.idEquals
-import io.bluetape4k.exposed.dao.idHashCode
+import io.bluetape4k.assertions.assertFailsWith
+import io.bluetape4k.assertions.shouldBeEqualTo
+import io.bluetape4k.assertions.shouldBeFalse
+import io.bluetape4k.assertions.shouldBeTrue
+import io.bluetape4k.assertions.shouldNotBeEmpty
+import io.bluetape4k.assertions.shouldNotBeNull
+import io.bluetape4k.exposed.core.auditable.AuditableIntIdTable
+import io.bluetape4k.exposed.core.auditable.UserContext
+import io.bluetape4k.exposed.core.repository.OptimisticLockConflictException
+import io.bluetape4k.exposed.dao.versioned.VersionedAuditableEntity
 import io.bluetape4k.logging.debug
 import io.bluetape4k.logging.info
-import io.bluetape4k.assertions.shouldBeEqualTo
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.dao.id.EntityID
-import org.jetbrains.exposed.v1.core.dao.id.IntIdTable
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.plus
-import org.jetbrains.exposed.v1.dao.EntityBatchUpdate
-import org.jetbrains.exposed.v1.dao.IntEntity
-import org.jetbrains.exposed.v1.dao.IntEntityClass
+import org.jetbrains.exposed.v1.dao.EntityClass
 import org.jetbrains.exposed.v1.dao.entityCache
 import org.jetbrains.exposed.v1.dao.flushCache
 import org.jetbrains.exposed.v1.jdbc.insertAndGetId
@@ -26,9 +29,6 @@ import org.jetbrains.exposed.v1.jdbc.upsert
 import org.junit.jupiter.api.Assumptions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
-import java.math.BigDecimal
-import java.sql.SQLException
-import kotlin.test.assertFailsWith
 
 /**
  * 05-exposed-dml/01-dml/ Ex04_Upsert 를 참고하세요.
@@ -38,53 +38,75 @@ class Ex01_Version: AbstractExposedTest() {
     // 이 데이터베이스들은 ON 절의 키 컬럼이 파생 소스 테이블(USING 절)에 포함되어야 한다.
     private val upsertViaMergeDB = TestDB.ALL_H2
 
-    interface VersionedEntity {
-        val version: Int
-    }
-
-    internal object Products: IntIdTable("products") {
+    /** version predicate와 네 가지 audit field를 함께 관찰하는 consumer table입니다. */
+    internal object Products: AuditableIntIdTable("products") {
         val name = varchar("name", 50)
         val price = decimal("price", 10, 2)
         val version = integer("version").default(0)
     }
 
-    internal class Product(id: EntityID<Int>): IntEntity(id), VersionedEntity {
-        companion object: IntEntityClass<Product>(Products)
+    /**
+     * `bluetape4k-exposed-dao`의 원자적 단건 flush를 사용하는 예제 Entity입니다.
+     *
+     * 버전은 호출자가 직접 증가시키지 않고 production API의 [nextVersion]이
+     * 조건부 UPDATE의 성공 시점에 계산합니다.
+     */
+    internal class Product(id: EntityID<Int>): VersionedAuditableEntity<Int, Int>(
+        id = id,
+        versionColumn = Products.version,
+        updatedAtColumn = Products.updatedAt,
+    ) {
+        companion object: EntityClass<Int, Product>(Products)
 
-        var name: String by Products.name
-        var price: BigDecimal by Products.price
+        var name by Products.name
+        var price by Products.price
+        override var version by Products.version
+        override fun nextVersion(currentVersion: Int): Int = currentVersion + 1
 
-        override var version: Int by Products.version
-            private set
+        override var createdBy by Products.createdBy
+        override var createdAt by Products.createdAt
+        override var updatedBy by Products.updatedBy
+        override var updatedAt by Products.updatedAt
+    }
 
-        /**
-         * Optimistic locking 적용
-         * HINT: Exposed 에서는 findByIdAndUpdate() 처럼 DB의 Pessimistic Locking 을 사용하세요.
-         */
-        override fun flush(batch: EntityBatchUpdate?): Boolean {
-            log.debug { "flush() called" }
-            if (writeValues.isNotEmpty()) {
-                writeValues.forEach { (column, value) ->
-                    log.debug { "column: $column, value: $value" }
-                }
-                val matched = Product.count((Products.id eq id) and (Products.version eq version)) == 1L
-                if (matched) {
-                    version += 1
-                } else {
-                    // return false
-                    throw SQLException("Version mismatch: expected $version, but record has been modified by another transaction.")
+    @ParameterizedTest
+    @MethodSource(ENABLE_DIALECTS_METHOD)
+    fun `published DAO entity flush applies atomic optimistic locking`(testDB: TestDB) {
+        withTables(testDB, Products) {
+            val id = UserContext.withUser("author") {
+                Product.new {
+                    name = "Product A"
+                    price = 100.0.toBigDecimal()
+                }.id.value
+            }
+            entityCache.clear()
+
+            val winner = Product.findById(id).shouldNotBeNull()
+            entityCache.clear(flush = false)
+            val stale = Product.findById(id).shouldNotBeNull()
+            winner.version shouldBeEqualTo stale.version
+
+            entityCache.store(winner)
+            UserContext.withUser("winner") {
+                winner.name = "winner"
+                winner.flush().shouldBeTrue()
+            }
+
+            entityCache.clear(flush = false)
+            entityCache.store(stale)
+            UserContext.withUser("loser") {
+                stale.name = "stale"
+                assertFailsWith<OptimisticLockConflictException> {
+                    stale.flush()
                 }
             }
-            return super.flush(batch)
-        }
 
-        override fun equals(other: Any?): Boolean = idEquals(other)
-        override fun hashCode(): Int = idHashCode()
-        override fun toString(): String = entityToStringBuilder()
-            .add("name", name)
-            .add("price", price)
-            .add("version", version)
-            .toString()
+            val row = Products.selectAll().single()
+            row[Products.name] shouldBeEqualTo "winner"
+            row[Products.version] shouldBeEqualTo 1
+            row[Products.updatedBy] shouldBeEqualTo "winner"
+            row[Products.updatedAt].shouldNotBeNull()
+        }
     }
 
     @ParameterizedTest
@@ -124,39 +146,70 @@ class Ex01_Version: AbstractExposedTest() {
 
     @ParameterizedTest
     @MethodSource(ENABLE_DIALECTS_METHOD)
-    fun `update versioned entity`(testDB: TestDB) {
+    fun `conflict preserves pending write and refresh retry uses the latest version`(testDB: TestDB) {
         withTables(testDB, Products) {
-            // 1. version 0을 가진 product를 삽입한다.
-            val p1 = Product.new {
-                name = "Product A"
-                price = 100.0.toBigDecimal()
+            val id = UserContext.withUser("author") {
+                Product.new {
+                    name = "Product A"
+                    price = 100.0.toBigDecimal()
+                }.id.value
             }
-            flushCache()
-
-            Product.all().forEach {
-                log.info { it }
-            }
-
-            // 2. p1 엔티티 를 업데이트 한다. (버전이 1로 올라간다)
-            p1.name = "Updated Product A"
-
             entityCache.clear()
+            val stale = Product.findById(id).shouldNotBeNull()
 
-            Product.all().forEach {
-                log.info { it }
-            }
-
-            // 3. DSL 로 업데이트 한다. (버전이 100로 올라간다)
-            Products.update({ Products.id eq p1.id }) {
-                it[name] = "Updated Product A - Other transaction"
+            Products.update({ Products.id eq id }) {
+                it[name] = "winner"
                 it[version] = 2
+                it[updatedBy] = "winner"
             }
 
-            // 4. p1 을 Update 한다 (p1의 version은 1이므로, 업데이트가 되지 않는다)
-            assertFailsWith<SQLException> {
-                p1.name = "Updated Product A 2"
+            UserContext.withUser("loser") {
+                stale.name = "stale"
+                assertFailsWith<OptimisticLockConflictException> {
+                    stale.flush()
+                }
+            }
+
+            stale.version shouldBeEqualTo 0
+            stale.name shouldBeEqualTo "stale"
+            stale.writeValues.shouldNotBeEmpty()
+            Products.selectAll().single()[Products.name] shouldBeEqualTo "winner"
+
+            stale.refresh(flush = false)
+            UserContext.withUser("retry") {
+                stale.name = "retry"
+                stale.flush().shouldBeTrue()
+            }
+            stale.version shouldBeEqualTo 3
+            Products.selectAll().single()[Products.version] shouldBeEqualTo 3
+            Products.selectAll().single()[Products.updatedBy] shouldBeEqualTo "retry"
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource(ENABLE_DIALECTS_METHOD)
+    fun `no-op flush returns false and persisted batch flush is rejected`(testDB: TestDB) {
+        withTables(testDB, Products) {
+            val id = UserContext.withUser("author") {
+                Product.new {
+                    name = "Product A"
+                    price = 100.0.toBigDecimal()
+                }.id.value
+            }
+            entityCache.clear()
+            val product = Product.findById(id).shouldNotBeNull()
+
+            product.flush().shouldBeFalse()
+            product.version shouldBeEqualTo 0
+            product.updatedBy shouldBeEqualTo null
+
+            product.name = "batch attempt"
+            assertFailsWith<UnsupportedOperationException> {
                 flushCache()
             }
+            product.refresh(flush = false)
+            product.name shouldBeEqualTo "Product A"
+            product.version shouldBeEqualTo 0
         }
     }
 

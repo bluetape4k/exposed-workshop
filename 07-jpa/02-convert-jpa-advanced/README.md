@@ -128,7 +128,7 @@ CreditCardTable.selectAll()
 |----------------------|--------------------------------------------------------|---------------------------------------------------------------|
 | Auditable created-at | `@CreatedDate` + `@EntityListeners`                    | `EntityHook.subscribe` or `by Delegates.observable`           |
 | Auditable updated-at | `@LastModifiedDate` + `@EntityListeners`               | Subscribe to `EntityHook` `EntityChangeType.Updated`          |
-| Optimistic locking   | `@Version val version: Int`                            | Manual version column + `update where version = N`            |
+| Optimistic locking   | `@Version val version: Int`                            | `VersionedAuditableEntity` + atomic single-row `flush()`; persisted batch flush is unsupported |
 | Subquery             | JPQL `SELECT x FROM X x WHERE x.id IN (...)`           | `inSubQuery` / `exists`                                       |
 | Self-join (tree)     | `@ManyToOne self` + CTE                                | `alias()` + recursive CTE (`WITH RECURSIVE`)                  |
 | Full JOIN            | `JOIN FETCH` (INNER/LEFT only)                         | `fullJoin` / `crossJoin`                                      |
@@ -146,20 +146,49 @@ Source location: `src/test/kotlin/exposed/examples/jpa`
 | `ex04_tree`        | `Ex01_TreeNode.kt`, `TreeNodeSchema.kt`                                                                    | Self-Reference + CTE            |
 | `ex05_auditable`   | `Ex01_AuditableEntity.kt`, `AuditableEntity.kt`                                                            | Auto-managed created/updated timestamps |
 | `ex06_cte`         | `Ex01_CTE.kt`                                                                                              | CTE (Common Table Expression)   |
-| `ex07_version`     | `Ex01_Version.kt`                                                                                          | Optimistic locking (@Version)   |
+| `ex07_version`     | `Ex01_Version.kt`                                                                                          | DAO optimistic locking with version and audit fields |
 
 The diagrams above replace the older source-tree ERD screenshots. Use them with the example map to jump from each JPA feature to the matching Exposed test.
+
+## DAO Entity optimistic locking
+
+Exposed DAO does not infer JPA's `@Version` contract from a `version` column.
+This example consumes the published `bluetape4k-exposed-dao` API from the
+`2.2.0-SNAPSHOT` development BOM and maps the table to
+`VersionedAuditableEntity`. A persisted `flush()` issues one conditional update
+with both the entity ID and the expected version. The successful statement
+updates the business field, next version, `updatedBy`, and database-generated
+`updatedAt` together.
+
+Two entity instances can read version 0, but only the first single-row flush
+succeeds. A stale flush raises `OptimisticLockConflictException`; the database
+row and winner's audit values remain unchanged by the stale write, while the
+pending write remains available for an explicit `refresh()` and retry. A flush
+without changes returns `false`, and a persisted entity cannot use
+`flushCache()` batch mode because a batch statement cannot carry each row's
+version predicate. The surrounding transaction, rollback, and retry policy
+remain application responsibilities. See [issue #293](https://github.com/bluetape4k/exposed-workshop/issues/293)
+and the production contract in [bluetape4k-exposed#1013](https://github.com/bluetape4k/bluetape4k-exposed/issues/1013).
+The module pins that snapshot BOM and the published core/DAO coordinates only in
+this test configuration; the workshop-wide stable catalog remains unchanged.
 
 ## Running Tests
 
 ```bash
 ./gradlew :02-convert-jpa-advanced:test
+./gradlew :02-convert-jpa-advanced:test --tests 'exposed.examples.jpa.ex07_version.Ex01_Version' -PuseFastDB=true
 ```
+
+The first command runs the module's enabled dialect matrix. The second is the
+fast H2-only consumer check used for a short feedback loop.
 
 ## Practice Checklist
 
 - Verify equivalence of complex query/sort/pagination results.
-- Validate exception and retry policy on lock conflicts.
+- Validate the atomic stale-version conflict, audit-field preservation, and
+  explicit refresh/retry policy in `ex07_version`.
+- Treat no-op `flush()` and persisted `flushCache()` batch rejection as explicit
+  API boundaries; Exposed DAO does not provide JPA-style automatic retries.
 
 ## Performance and Stability Checkpoints
 
