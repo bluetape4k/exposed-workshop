@@ -6,15 +6,16 @@
 
 ## 개요
 
-Exposed의 `IdTable`을 확장하여 KSUID, Snowflake, Timebased UUID 등 커스텀 ID 전략을 구현합니다. `bluetape4k-exposed` 라이브러리가 제공하는
-`KsuidTable`, `SnowflakeIdTable`, `TimebasedUUIDTable` 등을 사용하여 도메인 요구에 맞는 ID를 자동 생성합니다.
+Exposed의 `IdTable`을 확장하여 KSUID, ULID, Snowflake, 시간 기반 UUID 등 커스텀 ID 전략을 구현합니다. `bluetape4k-exposed` 라이브러리가 제공하는
+`KsuidTable`, `UlidTable`, `SnowflakeIdTable`, `TimebasedUUIDTable`, `KotlinUuidTable` 등을 사용하여 도메인 요구에 맞는 ID를 자동 생성합니다.
 
 ## 학습 목표
 
 - `IdTable<T>`를 상속하는 커스텀 ID 테이블 구조를 이해한다.
-- KSUID, Snowflake, Timebased UUID 각 전략의 특성을 비교한다.
+- KSUID, ULID, Snowflake, 시간 기반 UUID 각 전략의 특성을 비교한다.
 - 동기/코루틴 환경에서 커스텀 ID Entity를 생성·조회한다.
 - 배치 INSERT와 코루틴 병렬 처리에서 ID 충돌 없음을 검증한다.
+- published JDBC consumer에서 `java.util.UUID`와 `kotlin.uuid.Uuid` EntityID API를 구분한다.
 
 ## 선수 지식
 
@@ -22,16 +23,61 @@ Exposed의 `IdTable`을 확장하여 KSUID, Snowflake, Timebased UUID 등 커스
 
 ## 커스텀 ID 전략 비교
 
-| ID 전략                      | 저장 타입         | 정렬 가능    | 분산 생성       | 길이       | 설명                                |
-|----------------------------|---------------|----------|-------------|----------|-----------------------------------|
-| `KsuidTable`               | `VARCHAR(27)` | 가능 (시간순) | 가능          | 27자      | K-Sortable Unique ID, 시간+랜덤 조합    |
-| `KsuidMillisTable`         | `VARCHAR(27)` | 가능 (시간순) | 가능          | 27자      | 밀리초 정밀도 KSUID                     |
-| `SnowflakeIdTable`         | `BIGINT`      | 가능 (시간순) | 가능          | 64비트 정수  | Twitter Snowflake, 기계ID+시퀀스+타임스탬프 |
-| `TimebasedUUIDTable`       | `VARCHAR(36)` | 가능 (시간순) | 가능          | 36자 UUID | 시간 기반 UUID v7                     |
-| `TimebasedUUIDBase62Table` | `VARCHAR(22)` | 가능 (시간순) | 가능          | 22자      | Base62 인코딩 시간 기반 UUID (URL 친화적)   |
-| `IntIdTable`               | `INT`         | 가능       | 불가 (DB 시퀀스) | 32비트 정수  | 기본 자동 증가 정수 ID                    |
-| `LongIdTable`              | `BIGINT`      | 가능       | 불가 (DB 시퀀스) | 64비트 정수  | 기본 자동 증가 Long ID                  |
-| `UUIDTable`                | `BINARY(16)`  | 불가       | 가능          | 16바이트    | 표준 UUID v4 (랜덤)                   |
+| ID 전략                      | 저장 타입                          | 정렬 가능       | 분산 생성       | 길이       | 설명                                      |
+|----------------------------|-----------------------------------|----------------|-------------|----------|-----------------------------------------|
+| `KsuidTable`               | `VARCHAR(27)`                     | 가능 (시간순)    | 가능          | 27자      | K-Sortable Unique ID, 시간+랜덤 조합         |
+| `KsuidMillisTable`         | `VARCHAR(27)`                     | 가능 (시간순)    | 가능          | 27자      | 밀리초 정밀도 KSUID                          |
+| `UlidTable`                | `VARCHAR(26)`                     | 가능 (시간순)    | 가능          | 26자      | 작고 정렬 가능한 단조 증가 ULID 문자열 ID      |
+| `SnowflakeIdTable`         | `BIGINT`                          | 가능 (시간순)    | 가능          | 64비트 정수 | Snowflake 기계 ID·시퀀스·타임스탬프 조합       |
+| `TimebasedUUIDTable`       | 방언별 UUID (`UUID`)              | 가능 (시간순)    | 가능          | 16바이트   | `java.util.UUID`로 제공되는 시간 기반 UUID v7 |
+| `KotlinUuidTable`          | 방언별 UUID (`UUID`)              | V7 선택 시      | 가능          | 16바이트   | V4/V7 생성 방식을 선택하는 Kotlin `Uuid`     |
+| `TimebasedUUIDBase62Table` | `VARCHAR(24)`                     | 가능 (시간순)    | 가능          | 24자      | Base62 인코딩 시간 기반 UUID (URL 친화적)     |
+| `IntIdTable`               | `INT`                             | 가능           | 불가 (DB 시퀀스) | 32비트 정수 | 기본 자동 증가 정수 ID                       |
+| `LongIdTable`              | `BIGINT`                          | 가능           | 불가 (DB 시퀀스) | 64비트 정수 | 기본 자동 증가 Long ID                     |
+| `UUIDTable`                | 방언별 UUID (`UUID`)              | 불가           | 가능          | 16바이트   | 표준 UUID v4 (랜덤)                         |
+
+## JDBC Consumer 계약
+
+`CustomIdStrategyComparisonTest.kt`는 JDBC consumer 관점에서 public API를
+검증합니다. 생성된 ID를 삽입하고 조건으로 조회한 뒤, KSUID·ULID·Snowflake·
+Base62 UUID 테이블의 DB `orderBy` 결과를 Kotlin의 정렬 결과와 비교합니다. 또한
+다음 UUID ABI 경계를 검증합니다.
+
+- `TimebasedUUIDTable`은 `EntityID<java.util.UUID>`와
+  `TimebasedUUIDEntity`/`TimebasedUUIDEntityClass` 쌍을 사용합니다.
+- `KotlinUuidTable`은 `EntityID<kotlin.uuid.Uuid>`와 Exposed의
+  `UuidEntity`/`UuidEntityClass` 쌍을 사용합니다.
+
+두 타입은 의도적으로 서로 치환할 수 없습니다. 최소 DSL/DAO consumer 사용법은
+다음과 같습니다.
+
+```kotlin
+import org.jetbrains.exposed.v1.core.Table.UuidVersion
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.insertAndGetId
+import org.jetbrains.exposed.v1.jdbc.selectAll
+
+object Events: KotlinUuidTable("events", uuidVersion = UuidVersion.V7) {
+    val name = varchar("name", 80)
+}
+
+val eventId = Events.insertAndGetId { it[name] = "created" }
+val event = Events.selectAll()
+    .where { Events.id eq eventId }
+    .single()
+```
+
+published 좌표 기반 JDBC fixture도 Exposed `1.6.1`과
+`bluetape4k-exposed:2.2.0-SNAPSHOT`에서 같은 최소 계약을 검증합니다.
+
+```bash
+./gradlew -p consumer-fixtures/exposed-161-jdbc test
+```
+
+코루틴/R2DBC counterpart는
+[`exposed-r2dbc-workshop custom entities`](https://github.com/bluetape4k/exposed-r2dbc-workshop/tree/develop/06-advanced/07-exposed-r2dbc-custom-entities)와
+[이슈 #251](https://github.com/bluetape4k/exposed-r2dbc-workshop/issues/251)을
+참조하세요. 이 JDBC 예제는 [이슈 #287](https://github.com/bluetape4k/exposed-workshop/issues/287)에서 추적합니다.
 
 ## 아키텍처 흐름
 
@@ -169,6 +215,7 @@ entities.asFlow()
 | `SnowflakeIdTableTest.kt`         | Snowflake ID 기반 DSL/DAO, 배치/코루틴 테스트    |
 | `TimebasedUUIDTableTest.kt`       | 시간 기반 UUID v7 테스트                      |
 | `TimebasedUUIDBase62TableTest.kt` | Base62 인코딩 시간 기반 UUID 테스트              |
+| `CustomIdStrategyComparisonTest.kt` | JDBC consumer ID 비교와 UUID ABI 계약         |
 
 ## 테스트 실행 방법
 
@@ -182,6 +229,9 @@ entities.asFlow()
 # 특정 테스트 클래스만 실행
 ./gradlew :07-custom-entities:test \
     --tests "exposed.examples.custom.entities.SnowflakeIdTableTest"
+
+# published 좌표 기반 JDBC consumer 계약 검증
+./gradlew -p consumer-fixtures/exposed-161-jdbc test
 ```
 
 ## 실습 체크리스트
