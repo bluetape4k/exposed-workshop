@@ -6,14 +6,15 @@ A module covering Entity patterns that use ID strategies beyond the default `Int
 
 ## Overview
 
-Extends Exposed's `IdTable` to implement custom ID strategies such as KSUID, Snowflake, and Timebased UUID. Uses `KsuidTable`, `SnowflakeIdTable`, `TimebasedUUIDTable`, and similar classes provided by the `bluetape4k-exposed` library to auto-generate IDs that meet domain requirements.
+Extends Exposed's `IdTable` to implement custom ID strategies such as KSUID, ULID, Snowflake, and time-based UUID. Uses `KsuidTable`, `UlidTable`, `SnowflakeIdTable`, `TimebasedUUIDTable`, `KotlinUuidTable`, and similar classes provided by the `bluetape4k-exposed` library to auto-generate IDs that meet domain requirements.
 
 ## Learning Objectives
 
 - Understand the structure of custom ID tables that inherit from `IdTable<T>`.
-- Compare the characteristics of KSUID, Snowflake, and Timebased UUID strategies.
+- Compare the characteristics of KSUID, ULID, Snowflake, and time-based UUID strategies.
 - Create and query custom ID Entities in both synchronous and coroutine environments.
 - Verify that no ID collisions occur during batch INSERT and parallel coroutine processing.
+- Keep the `java.util.UUID` and `kotlin.uuid.Uuid` EntityID APIs distinct in a published JDBC consumer.
 
 ## Prerequisites
 
@@ -21,16 +22,61 @@ Extends Exposed's `IdTable` to implement custom ID strategies such as KSUID, Sno
 
 ## Custom ID Strategy Comparison
 
-| ID Strategy                | Storage Type  | Sortable        | Distributed     | Length     | Description                                          |
-|----------------------------|---------------|-----------------|-----------------|------------|------------------------------------------------------|
-| `KsuidTable`               | `VARCHAR(27)` | Yes (time-order) | Yes             | 27 chars   | K-Sortable Unique ID, time + random combination      |
-| `KsuidMillisTable`         | `VARCHAR(27)` | Yes (time-order) | Yes             | 27 chars   | Millisecond-precision KSUID                          |
-| `SnowflakeIdTable`         | `BIGINT`      | Yes (time-order) | Yes             | 64-bit int | Twitter Snowflake, machine ID + sequence + timestamp |
-| `TimebasedUUIDTable`       | `VARCHAR(36)` | Yes (time-order) | Yes             | 36-char UUID | Time-based UUID v7                                 |
-| `TimebasedUUIDBase62Table` | `VARCHAR(22)` | Yes (time-order) | Yes             | 22 chars   | Base62-encoded time-based UUID (URL-friendly)        |
-| `IntIdTable`               | `INT`         | Yes             | No (DB sequence) | 32-bit int | Standard auto-increment integer ID                   |
-| `LongIdTable`              | `BIGINT`      | Yes             | No (DB sequence) | 64-bit int | Standard auto-increment Long ID                      |
-| `UUIDTable`                | `BINARY(16)`  | No              | Yes             | 16 bytes   | Standard UUID v4 (random)                            |
+| ID Strategy                | Storage Type                     | Sortable          | Distributed     | Length     | Description                                          |
+|----------------------------|----------------------------------|-------------------|-----------------|------------|------------------------------------------------------|
+| `KsuidTable`               | `VARCHAR(27)`                    | Yes (time-order)  | Yes             | 27 chars   | K-Sortable Unique ID, time + random combination      |
+| `KsuidMillisTable`         | `VARCHAR(27)`                    | Yes (time-order)  | Yes             | 27 chars   | Millisecond-precision KSUID                          |
+| `UlidTable`                | `VARCHAR(26)`                    | Yes (time-order)  | Yes             | 26 chars   | Monotonic ULID for compact, sortable string IDs      |
+| `SnowflakeIdTable`         | `BIGINT`                         | Yes (time-order)  | Yes             | 64-bit int | Snowflake machine ID, sequence, and timestamp        |
+| `TimebasedUUIDTable`       | Dialect-native UUID (`UUID`)     | Yes (time-order)  | Yes             | 16 bytes   | Time-based UUID v7 exposed as `java.util.UUID`       |
+| `KotlinUuidTable`          | Dialect-native UUID (`UUID`)     | V7 only          | Yes             | 16 bytes   | Kotlin `Uuid`, with V4/V7 generation selection       |
+| `TimebasedUUIDBase62Table` | `VARCHAR(24)`                    | Yes (time-order)  | Yes             | 24 chars   | Base62-encoded time-based UUID (URL-friendly)        |
+| `IntIdTable`               | `INT`                            | Yes              | No (DB sequence) | 32-bit int | Standard auto-increment integer ID                   |
+| `LongIdTable`              | `BIGINT`                         | Yes              | No (DB sequence) | 64-bit int | Standard auto-increment Long ID                      |
+| `UUIDTable`                | Dialect-native UUID (`UUID`)     | No               | Yes             | 16 bytes   | Standard UUID v4 (random)                            |
+
+## JDBC Consumer Contract
+
+`CustomIdStrategyComparisonTest.kt` exercises the public API from a JDBC consumer:
+it inserts generated IDs, reads them with a predicate, and compares database
+`orderBy` results with Kotlin's sorted values for KSUID, ULID, Snowflake, and
+Base62 UUID tables. It also verifies the UUID ABI boundary:
+
+- `TimebasedUUIDTable` uses `EntityID<java.util.UUID>` and the
+  `TimebasedUUIDEntity`/`TimebasedUUIDEntityClass` pair.
+- `KotlinUuidTable` uses `EntityID<kotlin.uuid.Uuid>` and Exposed's
+  `UuidEntity`/`UuidEntityClass` pair.
+
+These types are deliberately not interchangeable. A minimal DAO/DSL consumer
+looks like this:
+
+```kotlin
+import org.jetbrains.exposed.v1.core.Table.UuidVersion
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.insertAndGetId
+import org.jetbrains.exposed.v1.jdbc.selectAll
+
+object Events: KotlinUuidTable("events", uuidVersion = UuidVersion.V7) {
+    val name = varchar("name", 80)
+}
+
+val eventId = Events.insertAndGetId { it[name] = "created" }
+val event = Events.selectAll()
+    .where { Events.id eq eventId }
+    .single()
+```
+
+The published-coordinate JDBC fixture covers the same minimum contract with
+Exposed `1.6.1` and `bluetape4k-exposed:2.2.0-SNAPSHOT`:
+
+```bash
+./gradlew -p consumer-fixtures/exposed-161-jdbc test
+```
+
+For the coroutine/R2DBC counterpart, see
+[`exposed-r2dbc-workshop` custom entities](https://github.com/bluetape4k/exposed-r2dbc-workshop/tree/develop/06-advanced/07-exposed-r2dbc-custom-entities)
+and [issue #251](https://github.com/bluetape4k/exposed-r2dbc-workshop/issues/251).
+This JDBC example is tracked by [issue #287](https://github.com/bluetape4k/exposed-workshop/issues/287).
 
 ## Architecture Flow
 
@@ -168,6 +214,7 @@ entities.asFlow()
 | `SnowflakeIdTableTest.kt`           | Snowflake ID-based DSL/DAO, batch/coroutine tests        |
 | `TimebasedUUIDTableTest.kt`         | Time-based UUID v7 tests                                 |
 | `TimebasedUUIDBase62TableTest.kt`   | Base62-encoded time-based UUID tests                     |
+| `CustomIdStrategyComparisonTest.kt` | JDBC consumer ID comparison and UUID ABI contract        |
 
 ## Running Tests
 
@@ -181,6 +228,9 @@ entities.asFlow()
 # Run a specific test class
 ./gradlew :07-custom-entities:test \
     --tests "exposed.examples.custom.entities.SnowflakeIdTableTest"
+
+# Verify the JDBC consumer contract from published coordinates
+./gradlew -p consumer-fixtures/exposed-161-jdbc test
 ```
 
 ## Practice Checklist
