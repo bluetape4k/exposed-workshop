@@ -6,12 +6,15 @@ dependencies {
 
     testImplementation(project(":exposed-shared-tests"))
 
+    // #293은 published VersionedAuditableEntity가 포함된 2.2 개발 BOM만 이 consumer에 적용한다.
+    testImplementation(platform("io.github.bluetape4k.exposed:bluetape4k-exposed-bom:2.2.0-SNAPSHOT"))
+    testImplementation("io.github.bluetape4k.exposed:bluetape4k-exposed-core:2.2.0-SNAPSHOT")
+    testImplementation("io.github.bluetape4k.exposed:bluetape4k-exposed-dao:2.2.0-SNAPSHOT")
+
     testImplementation(libs.jetbrains.exposed.core)
     testImplementation(libs.jetbrains.exposed.jdbc)
     testImplementation(libs.jetbrains.exposed.dao)
     testImplementation(libs.jetbrains.exposed.java.time)
-
-    testImplementation(libs.exposed.core)
 
     testImplementation(libs.bluetape4k.junit5)
 

@@ -128,7 +128,7 @@ CreditCardTable.selectAll()
 |----------------|----------------------------------------------|-----------------------------------------------------|
 | Auditable 생성일  | `@CreatedDate` + `@EntityListeners`          | `EntityHook.subscribe` 또는 `by Delegates.observable` |
 | Auditable 수정일  | `@LastModifiedDate` + `@EntityListeners`     | `EntityHook` `EntityChangeType.Updated` 구독          |
-| 낙관적 잠금         | `@Version val version: Int`                  | 버전 컬럼 수동 관리 + `update where version = N`            |
+| 낙관적 잠금         | `@Version val version: Int`                  | `VersionedAuditableEntity` + 원자적 단건 `flush()`; 저장된 Entity의 batch flush는 지원하지 않음 |
 | 서브쿼리           | JPQL `SELECT x FROM X x WHERE x.id IN (...)` | `inSubQuery` / `exists`                             |
 | 셀프 조인 (트리)     | `@ManyToOne self` + CTE                      | `alias()` + 재귀 CTE (`WITH RECURSIVE`)               |
 | Full JOIN      | `JOIN FETCH` (INNER/LEFT 만 지원)               | `fullJoin` / `crossJoin`                            |
@@ -146,20 +146,50 @@ CreditCardTable.selectAll()
 | `ex04_tree`        | `Ex01_TreeNode.kt`, `TreeNodeSchema.kt`                                                                    | Self-Reference + CTE            |
 | `ex05_auditable`   | `Ex01_AuditableEntity.kt`, `AuditableEntity.kt`                                                            | 생성/수정 타임스탬프 자동 관리               |
 | `ex06_cte`         | `Ex01_CTE.kt`                                                                                              | CTE (Common Table Expression)   |
-| `ex07_version`     | `Ex01_Version.kt`                                                                                          | 낙관적 잠금 (@Version)               |
+| `ex07_version`     | `Ex01_Version.kt`                                                                                          | version·감사 필드를 포함한 DAO 낙관적 잠금 |
 
 위 다이어그램은 예전 소스 트리 ERD 스크린샷을 대체합니다. 각 JPA 기능에서 대응하는 Exposed 테스트로 이동할 때 예제 지도와 함께 사용하세요.
+
+## DAO Entity 낙관적 잠금
+
+Exposed DAO는 `version` 컬럼만 보고 JPA의 `@Version` 계약을 자동으로
+추론하지 않습니다. 이 예제는 `2.2.0-SNAPSHOT` 개발 BOM의
+`bluetape4k-exposed-dao` 배포 API를 소비하고 테이블을
+`VersionedAuditableEntity`에 연결합니다. 저장된 Entity의 `flush()`는 Entity
+식별자와 기대 version을 함께 조건으로 사용하는 단일 조건부 UPDATE를
+실행합니다. 성공한 SQL 한 문장에서 업무 필드, 다음 version,
+`updatedBy`, 데이터베이스가 결정하는 `updatedAt`을 함께 기록합니다.
+
+두 Entity 인스턴스가 version 0을 읽어도 단건 `flush()`는 하나만 성공합니다.
+오래된 Entity의 flush는 `OptimisticLockConflictException`을 던지며, 오래된
+쓰기로 데이터베이스 행과 승자의 감사 값이 바뀌지 않습니다. 실패한 Entity의
+pending write는 남아 있으므로 호출자가 명시적으로 `refresh()`한 뒤 재시도할
+수 있습니다. 변경이 없는 flush는 `false`를 반환하고, 저장된 Entity는 각
+행의 version 조건을 담을 수 없는 `flushCache()` batch 모드를 사용할 수
+없습니다. 트랜잭션, rollback, 재시도 정책은 애플리케이션이 소유합니다.
+[issue #293](https://github.com/bluetape4k/exposed-workshop/issues/293)와
+production 계약 [bluetape4k-exposed#1013](https://github.com/bluetape4k/bluetape4k-exposed/issues/1013)을
+참고하세요.
+이 모듈은 해당 test configuration에서만 snapshot BOM과 published core/DAO
+좌표를 고정하며, workshop 전체의 안정 catalog는 변경하지 않습니다.
 
 ## 실행 방법
 
 ```bash
 ./gradlew :02-convert-jpa-advanced:test
+./gradlew :02-convert-jpa-advanced:test --tests 'exposed.examples.jpa.ex07_version.Ex01_Version' -PuseFastDB=true
 ```
+
+첫 번째 명령은 모듈에서 활성화한 dialect matrix를 실행합니다. 두 번째
+명령은 빠른 피드백을 위한 H2 전용 consumer 검사입니다.
 
 ## 실습 체크리스트
 
 - 복합 조회/정렬/페이징 쿼리의 동등성 확인
-- 잠금 충돌 시 예외와 재시도 정책을 검증
+- `ex07_version`에서 오래된 version 충돌의 원자성, 감사 필드 보존, 명시적
+  `refresh()`/재시도 정책을 검증
+- 변경 없는 `flush()`와 저장된 Entity의 `flushCache()` batch 거부를 API
+  경계로 취급하고 JPA식 자동 재시도를 가정하지 않기
 
 ## 성능·안정성 체크포인트
 
